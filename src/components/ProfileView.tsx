@@ -6,15 +6,14 @@ import {
   Eye,
   Grid3X3,
   Heart,
-  LockKeyhole,
+  MessageCircle,
   MoreHorizontal,
   Pencil,
   Play,
-  Repeat2,
   X,
 } from 'lucide-react';
 import { formatCount } from '@/lib/format';
-import { coverUrl, firstFrameUrl } from '@/lib/cloudinary';
+import VideoThumb from '@/components/VideoThumb';
 import { DEFAULT_BANNER_URL } from '@/lib/identity';
 import type { Profile, ProfileVisitor } from '@/lib/types';
 import type { ProfileVideo } from '@/components/ProfileVideoViewer';
@@ -30,6 +29,7 @@ type Props = {
   likesTotal: number;
   videos: ProfileVideo[];
   likedVideos: ProfileVideo[];
+  savedVideos: ProfileVideo[];
   visitors: ProfileVisitor[];
   onFollow: () => void;
   onClose: () => void;
@@ -37,7 +37,9 @@ type Props = {
   onEdit: () => void;
   onEditStatus?: (() => void) | undefined;
   onOpenVisitors: () => void;
-  onOpenVideo: (list: 'posts' | 'liked', videoId: string) => void;
+  onOpenVideo: (list: 'posts' | 'saved' | 'liked', videoId: string) => void;
+  onOpenFollowList: (kind: 'followers' | 'following') => void;
+  onMessage?: (() => void) | undefined;
   onUpdateMedia?: ((kind: 'avatar' | 'banner', file: File) => Promise<void>) | undefined;
 };
 
@@ -50,6 +52,7 @@ export default function ProfileView({
   likesTotal,
   videos,
   likedVideos,
+  savedVideos,
   visitors,
   onFollow,
   onClose,
@@ -58,18 +61,22 @@ export default function ProfileView({
   onEditStatus,
   onOpenVisitors,
   onOpenVideo,
+  onOpenFollowList,
+  onMessage,
   onUpdateMedia,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const [scrollY, setScrollY] = useState(0);
-  const [tab, setTab] = useState<'posts' | 'liked'>('posts');
+  const [tab, setTab] = useState<'posts' | 'saved' | 'liked'>('posts');
   const [menuOpen, setMenuOpen] = useState(false);
   const [updatingMedia, setUpdatingMedia] = useState<'avatar' | 'banner' | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const compactBar = Math.min(scrollY / 70, 1);
-  const listVideos = tab === 'posts' ? videos : likedVideos;
+  const shownTab = isMe ? tab : 'posts';
+  const listVideos = shownTab === 'posts' ? videos : shownTab === 'saved' ? savedVideos : likedVideos;
+  const emptyText = shownTab === 'posts' ? 'Пока нет видео' : shownTab === 'saved' ? 'В избранном пока пусто' : 'Нет понравившихся видео';
 
   async function selectMedia(kind: 'avatar' | 'banner', file: File | undefined) {
     if (!file || !onUpdateMedia) return;
@@ -177,14 +184,17 @@ export default function ProfileView({
                 <div className="absolute -top-[76px] right-5 h-24 w-24 overflow-hidden rounded-full border-4 border-white bg-neutral-200 shadow-2xl">
                   {profile.avatar_url && <img src={profile.avatar_url} alt={profile.username} className="h-full w-full object-cover" />}
                 </div>
-                <button onClick={onFollow} className={`mt-14 rounded-lg px-6 py-2.5 text-sm font-bold ${isFollowing ? 'bg-neutral-100 text-neutral-800' : 'bg-rose-500 text-white'}`}>{isFollowing ? 'Вы подписаны' : 'Подписаться'}</button>
+                <div className="mt-14 flex flex-col items-end gap-2">
+                  <button onClick={onFollow} className={`rounded-lg px-6 py-2.5 text-sm font-bold ${isFollowing ? 'bg-neutral-100 text-neutral-800' : 'bg-rose-500 text-white'}`}>{isFollowing ? 'Вы подписаны' : 'Подписаться'}</button>
+                  {onMessage && <button onClick={onMessage} className="flex items-center gap-1.5 rounded-lg border border-neutral-200 px-4 py-2 text-sm font-bold text-neutral-800"><MessageCircle className="h-4 w-4" /> Сообщение</button>}
+                </div>
               </>
             )}
           </div>
 
           <div className="mt-5 flex items-start justify-between border-y border-neutral-100 py-4">
-            <Stat value={following} label="Подписки" />
-            <Stat value={followers} label="Подписчики" />
+            <Stat value={following} label="Подписки" onClick={() => onOpenFollowList('following')} />
+            <Stat value={followers} label="Подписчики" onClick={() => onOpenFollowList('followers')} />
             <Stat value={likesTotal} label="Отметки нравится" />
           </div>
           {profile.bio && <p className="mt-4 max-w-md text-[15px] font-semibold leading-6 text-neutral-800">{profile.bio}</p>}
@@ -198,21 +208,19 @@ export default function ProfileView({
         </div>
 
         <div className="border-t border-neutral-200">
-          <div className="grid grid-cols-5 border-b border-neutral-200 text-neutral-400">
-            <TabButton active={tab === 'posts'} onClick={() => setTab('posts')} icon={<Grid3X3 className="h-5 w-5" />} />
-            <TabButton icon={<LockKeyhole className="h-5 w-5" />} />
-            <TabButton icon={<Repeat2 className="h-5 w-5" />} />
-            <TabButton icon={<Bookmark className="h-5 w-5" />} />
-            <TabButton active={tab === 'liked'} onClick={() => setTab('liked')} icon={<Heart className={`h-5 w-5 ${tab === 'liked' ? 'fill-rose-500 text-rose-500' : ''}`} />} />
+          <div className={`grid border-b border-neutral-200 text-neutral-400 ${isMe ? 'grid-cols-3' : 'grid-cols-1'}`}>
+            <TabButton label="Видео" active={shownTab === 'posts'} onClick={() => setTab('posts')} icon={<Grid3X3 className="h-5 w-5" />} />
+            {isMe && <TabButton label="Избранное" active={shownTab === 'saved'} onClick={() => setTab('saved')} icon={<Bookmark className={`h-5 w-5 ${shownTab === 'saved' ? 'fill-amber-400 text-amber-400' : ''}`} />} />}
+            {isMe && <TabButton label="Понравившиеся" active={shownTab === 'liked'} onClick={() => setTab('liked')} icon={<Heart className={`h-5 w-5 ${shownTab === 'liked' ? 'fill-rose-500 text-rose-500' : ''}`} />} />}
           </div>
           <div className="grid grid-cols-3 gap-0.5 bg-white p-0.5">
             {listVideos.map((video) => (
-              <button key={video.id} data-testid="profile-video-tile" onClick={() => onOpenVideo(tab, video.id)} className="group relative aspect-[0.73] overflow-hidden bg-neutral-100">
-                {coverUrl(video.video_url) ? <img src={coverUrl(video.video_url) ?? ''} alt={video.description ?? ''} loading="lazy" className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105" /> : <video src={firstFrameUrl(video.video_url)} poster={video.thumb_url ?? undefined} preload="metadata" muted playsInline className="h-full w-full object-cover" />}
+              <button key={video.id} data-testid="profile-video-tile" onClick={() => onOpenVideo(shownTab, video.id)} className="group relative aspect-[0.73] overflow-hidden bg-neutral-100">
+                <VideoThumb videoUrl={video.video_url} thumbUrl={video.thumb_url} alt={video.description ?? ''} className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105" />
                 <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-linear-to-t from-black/60 to-transparent px-2 pb-1.5 pt-5 text-xs font-bold text-white"><Play className="h-3.5 w-3.5 fill-white" /> {formatCount(video.views_count)}</div>
               </button>
             ))}
-            {listVideos.length === 0 && <p className="col-span-3 py-12 text-center text-sm text-neutral-400">{tab === 'posts' ? 'Пока нет видео' : 'Нет понравившихся видео'}</p>}
+            {listVideos.length === 0 && <p className="col-span-3 py-12 text-center text-sm text-neutral-400">{emptyText}</p>}
           </div>
         </div>
       </div>
@@ -220,10 +228,11 @@ export default function ProfileView({
   );
 }
 
-function Stat({ value, label }: { value: number; label: string }) {
+function Stat({ value, label, onClick }: { value: number; label: string; onClick?: () => void }) {
+  if (onClick) return <button onClick={onClick} aria-label={`${label}: ${value}`} className="min-w-0 flex-1 text-center first:text-left last:text-right active:opacity-60"><p className="text-xl font-black tracking-tight text-neutral-950">{formatCount(value)}</p><p className="mt-0.5 truncate text-xs font-medium text-neutral-500">{label}</p></button>;
   return <div className="min-w-0 flex-1 text-center first:text-left last:text-right"><p className="text-xl font-black tracking-tight text-neutral-950">{formatCount(value)}</p><p className="mt-0.5 truncate text-xs font-medium text-neutral-500">{label}</p></div>;
 }
 
-function TabButton({ active = false, onClick, icon }: { active?: boolean; onClick?: () => void; icon: React.ReactNode }) {
-  return <button onClick={onClick} className={`flex h-12 items-center justify-center border-b-2 transition-colors ${active ? 'border-neutral-950 text-neutral-950' : 'border-transparent'}`}>{icon}</button>;
+function TabButton({ active = false, onClick, icon, label }: { active?: boolean; onClick?: () => void; icon: React.ReactNode; label: string }) {
+  return <button onClick={onClick} aria-label={label} aria-pressed={active} className={`flex h-12 items-center justify-center border-b-2 transition-colors ${active ? 'border-neutral-950 text-neutral-950' : 'border-transparent'}`}>{icon}</button>;
 }

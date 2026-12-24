@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, SendHorizonal, Heart } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { resolveMediaUrl } from '@/lib/storage';
 import { formatCount, timeAgo } from '@/lib/format';
 import type { Video } from '@/lib/types';
 
@@ -9,8 +10,13 @@ type CommentRow = {
   body: string;
   created_at: string;
   user_id: string;
-  profiles: { username: string; avatar_url: string | null };
+  profiles: { username: string; avatar_url: string | null } | null;
 };
+
+async function withAvatar(row: CommentRow): Promise<CommentRow> {
+  if (!row.profiles) return row;
+  return { ...row, profiles: { ...row.profiles, avatar_url: await resolveMediaUrl(row.profiles.avatar_url) } };
+}
 
 type Props = {
   video: Video;
@@ -24,6 +30,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [likedComments, setLikedComments] = useState<Set<string>>(new Set());
   const [sheetOffset, setSheetOffset] = useState(0);
   const touchStartY = useRef<number | null>(null);
@@ -39,10 +46,19 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
         .limit(100),
       supabase.from('comment_likes').select('comment_id').eq('user_id', currentUserId),
     ]);
-    if (!commentsRes.error && commentsRes.data) setComments(commentsRes.data as unknown as CommentRow[]);
+    if (commentsRes.error) {
+      console.error('comments load failed', commentsRes.error);
+      setError('Не удалось загрузить комментарии.');
+    } else {
+      const rows = await Promise.all((commentsRes.data as unknown as CommentRow[]).map(withAvatar));
+      setComments(rows);
+      setError(null);
+      // The list holds at most 100 comments; a shorter list is the exact count.
+      if (rows.length < 100) onCountChange(video.id, rows.length);
+    }
     setLikedComments(new Set((likesRes.data ?? []).map((row: { comment_id: string }) => row.comment_id)));
     setLoading(false);
-  }, [currentUserId, video.id]);
+  }, [currentUserId, video.id, onCountChange]);
 
   useEffect(() => {
     load();
@@ -52,16 +68,20 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
     const body = text.trim();
     if (!body || sending) return;
     setSending(true);
-    const { data, error } = await supabase
+    setError(null);
+    const { data, error: sendError } = await supabase
       .from('comments')
       .insert({ video_id: video.id, user_id: currentUserId, body })
       .select('id, body, created_at, user_id, profiles(username, avatar_url)')
       .single();
-    if (!error && data) {
-      const next = [data as unknown as CommentRow, ...comments];
-      setComments(next);
-      onCountChange(video.id, next.length);
+    if (!sendError && data) {
+      const added = await withAvatar(data as unknown as CommentRow);
+      setComments((current) => [added, ...current]);
+      onCountChange(video.id, Math.max(video.comments_count, comments.length) + 1);
       setText('');
+    } else {
+      console.error('comment send failed', sendError);
+      setError('Не удалось отправить комментарий.');
     }
     setSending(false);
   }
@@ -112,6 +132,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
         className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
       />
       <div
+        data-testid="comments-sheet"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
@@ -121,7 +142,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
         <div className="mx-auto mt-2 h-1.5 w-12 rounded-full bg-neutral-200" />
         <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-100">
           <span className="font-semibold text-neutral-900">
-            {formatCount(comments.length)} комментариев
+            {formatCount(Math.max(video.comments_count, comments.length))} комментариев
           </span>
           <button onClick={onClose} aria-label="Закрыть">
             <X className="w-6 h-6 text-neutral-500" />
@@ -140,7 +161,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
           {comments.map((c) => (
             <div key={c.id} className="flex gap-3">
               <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 bg-neutral-200">
-                {c.profiles.avatar_url && (
+                {c.profiles?.avatar_url && (
                   <img
                     src={c.profiles.avatar_url}
                     alt={c.profiles.username}
@@ -150,7 +171,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold text-neutral-500">
-                  {c.profiles.username}
+                  {c.profiles?.username ?? 'user'}
                   <span className="ml-2 font-normal text-neutral-400">
                     {timeAgo(c.created_at)}
                   </span>
@@ -175,12 +196,14 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
           ))}
         </div>
 
+        {error && <p className="px-4 pb-1 text-xs text-rose-500">{error}</p>}
         <div className="flex items-center gap-2 px-3 py-3 border-t border-neutral-100">
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && send()}
             placeholder="Добавить комментарий…"
+            aria-label="Комментарий"
             className="flex-1 rounded-full bg-neutral-100 px-4 py-2.5 text-sm outline-hidden focus:ring-2 focus:ring-rose-300"
           />
           <button
