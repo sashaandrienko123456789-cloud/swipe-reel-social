@@ -247,7 +247,6 @@ export default function App() {
   }, [preferredTags, viewedVideoIds, videos]);
 
   const friendVideos = useMemo(() => videos.filter((video) => video.followed_by_me), [videos]);
-  const currentFeedVideos = tab === 'friends' ? friendVideos : recommendedVideos;
 
   useEffect(() => {
     setActiveIndex(0);
@@ -464,7 +463,7 @@ export default function App() {
     if (deleteError) throw deleteError;
 
     const storagePaths = [videoRecord.video_url, videoRecord.thumb_url]
-      .filter((value): value is string => Boolean(value) && !/^https?:\/\//i.test(value));
+      .filter((value): value is string => typeof value === 'string' && value.length > 0 && !/^https?:\/\//i.test(value));
     if (storagePaths.length > 0) {
       const { error: storageError } = await supabase.storage.from(MEDIA_BUCKET).remove(storagePaths);
       if (storageError) console.error('video files cleanup failed', storageError);

@@ -94,7 +94,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
 
   function handleTouchMove(event: React.TouchEvent<HTMLDivElement>) {
     if (touchStartY.current === null) return;
-    const delta = event.touches[0]?.clientY - touchStartY.current;
+    const delta = (event.touches[0]?.clientY ?? touchStartY.current) - touchStartY.current;
     if (delta > 0) setSheetOffset(Math.min(delta, 220));
   }
 
