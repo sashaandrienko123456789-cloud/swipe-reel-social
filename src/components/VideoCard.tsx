@@ -159,8 +159,12 @@ export default function VideoCard({
         loop
         muted={!active || muted}
         preload="auto"
-        onLoadedData={() => setLoaded(true)}
+        onLoadedData={(event) => {
+          setLoaded(true);
+          setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight);
+        }}
         onLoadedMetadata={(event) => setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight)}
+        onResize={(event) => setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight)}
         className={`absolute inset-0 h-full w-full ${landscape ? 'object-contain' : 'object-cover'}`}
       />
 

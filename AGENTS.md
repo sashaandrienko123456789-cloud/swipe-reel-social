@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The app is one client-only screen-state SPA (`src/App.tsx`) mounted at `/` inside `ClientOnly`; screens are tabs and overlays, not routes. Why: ported as-is from the Bolt source, and everything depends on the browser session.
+- Data is read and written from the browser through the Lovable Cloud client under RLS; there are no server functions. Why: same as the source app.
+- Uploaded videos go to Cloudinary (config and link helpers in `src/lib/cloudinary.ts`); Cloud storage holds only avatars and banners. Why: owner's choice for smooth playback.
+- Every feed uses `SwipeFeed` + `VideoCard`, with sound state in `src/lib/sound.ts` and tap rules in `src/lib/taps.ts`. Why: one player behaviour everywhere.
+- Styling keeps the source's raw Tailwind colour utilities instead of semantic tokens. Why: preserves the imported design.

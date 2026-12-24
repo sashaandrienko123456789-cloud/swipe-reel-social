@@ -3,7 +3,8 @@ export const CLOUDINARY_UPLOAD_PRESET = 'ml_default';
 
 const UPLOAD_SEGMENT = '/video/upload/';
 const PLAYBACK_TRANSFORM = 'q_auto:good,f_auto,w_540';
-const COVER_TRANSFORM = 'so_0,w_400,q_auto';
+// f_jpg is required: without it this Cloudinary account answers a .jpg link with the video itself.
+const COVER_TRANSFORM = 'so_0,w_400,q_auto,f_jpg';
 
 export function isCloudinaryVideo(url: string): boolean {
   return /^https?:\/\/res\.cloudinary\.com\//i.test(url) && url.includes(UPLOAD_SEGMENT);

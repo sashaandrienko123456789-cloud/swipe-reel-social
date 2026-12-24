@@ -1,0 +1,12 @@
+[
+  {"capability": "code", "source": "Bolt export (Vite + React SPA)", "outcome": "migrate", "status": "verified", "next_action": "none"},
+  {"capability": "schema", "source": "supabase/migrations", "outcome": "migrate", "status": "verified", "next_action": "none"},
+  {"capability": "records", "source": "Bolt database (not exported)", "outcome": "migrate", "status": "pending", "next_action": "user exports application tables as CSV/JSON; demo rows are in place meanwhile"},
+  {"capability": "auth identities", "source": "Supabase Auth email/password", "outcome": "migrate", "status": "pending", "next_action": "user exports users with emails and original ids; new sign-ups work with email confirmation"},
+  {"capability": "authorization", "source": "RLS policies", "outcome": "migrate", "status": "verified", "next_action": "none"},
+  {"capability": "uploaded file bytes", "source": "private bucket user-media (videos, posters, avatars, banners)", "outcome": "migrate", "status": "pending", "next_action": "user provides the stored files; bucket and policies exist"},
+  {"capability": "external providers", "source": "Cloudinary (jqcbfmx0, unsigned preset ml_default)", "outcome": "added for video upload", "status": "verified by direct upload; in-app upload form not exercised", "next_action": "none"},
+  {"capability": "public endpoints / callbacks / webhooks / schedules", "source": "none in source", "outcome": "n/a", "status": "verified", "next_action": "none"},
+  {"capability": "secrets", "source": "VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY", "outcome": "replaced by Lovable Cloud", "status": "verified", "next_action": "none"},
+  {"capability": "verification", "source": "browser checks", "outcome": "player, follow, inbox, profile grid and viewer checked", "status": "verified", "next_action": "sign-up email flow and in-app upload unverified"}
+]

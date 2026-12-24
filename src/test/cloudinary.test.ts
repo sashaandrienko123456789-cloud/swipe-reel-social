@@ -14,7 +14,7 @@ describe("video links", () => {
   });
 
   it("builds the first-frame cover as a jpg for Cloudinary videos", () => {
-    expect(coverUrl(cloud)).toBe("https://res.cloudinary.com/jqcbfmx0/video/upload/so_0,w_400,q_auto/v1798150289/clip.jpg");
+    expect(coverUrl(cloud)).toBe("https://res.cloudinary.com/jqcbfmx0/video/upload/so_0,w_400,q_auto,f_jpg/v1798150289/clip.jpg");
   });
 
   it("has no cover image for other videos and points them at the first frame instead", () => {
