@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Flash</title>
+  <desc id="desc">Неоновая голубо-розовая молния на тёмном фоне</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B0B0F"/>
+      <stop offset="1" stop-color="#15151D"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0.08" y1="0.08" x2="0.92" y2="0.92">
+      <stop offset="0" stop-color="#00F2FE"/>
+      <stop offset="0.46" stop-color="#55DFFF"/>
+      <stop offset="1" stop-color="#FF007F"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#B9FBFF" stop-opacity=".95"/>
+      <stop offset=".52" stop-color="#FFFFFF" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#FFB5DC" stop-opacity=".9"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="47%" r="48%">
+      <stop offset="0" stop-color="#00F2FE" stop-opacity=".2"/>
+      <stop offset=".48" stop-color="#FF007F" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#0B0B0F" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softGlow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="32" result="blur"/>
+    </filter>
+    <filter id="neonGlow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="13" result="blur"/>
+    </filter>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="220%">
+      <feDropShadow dx="0" dy="22" stdDeviation="18" flood-color="#000000" flood-opacity=".65"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" rx="220" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="220" fill="url(#halo)"/>
+
+  <path d="M625 98 238 536h225l-99 390 422-548H555Z" fill="url(#bolt)" opacity=".82" filter="url(#softGlow)"/>
+  <path d="M625 98 238 536h225l-99 390 422-548H555Z" fill="none" stroke="#00F2FE" stroke-width="38" stroke-linejoin="round" opacity=".8" filter="url(#neonGlow)" transform="translate(-10 0)"/>
+  <path d="M625 98 238 536h225l-99 390 422-548H555Z" fill="none" stroke="#FF007F" stroke-width="38" stroke-linejoin="round" opacity=".72" filter="url(#neonGlow)" transform="translate(10 0)"/>
+
+  <path d="M625 98 238 536h225l-99 390 422-548H555Z" fill="url(#bolt)" stroke="url(#edge)" stroke-width="10" stroke-linejoin="round" filter="url(#shadow)"/>
+  <path d="M625 124 284 522h194l-77 300 350-462H540Z" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" opacity=".3"/>
+  <path d="M609 143 286 522h163" fill="none" stroke="#FFFFFF" stroke-width="17" stroke-linecap="round" opacity=".5"/>
+  <circle cx="515" cy="512" r="246" fill="none" stroke="#00F2FE" stroke-width="2" opacity=".16"/>
+  <circle cx="515" cy="512" r="288" fill="none" stroke="#FF007F" stroke-width="2" opacity=".1"/>
+</svg>
