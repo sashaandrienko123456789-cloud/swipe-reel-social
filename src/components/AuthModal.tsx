@@ -30,7 +30,7 @@ export default function AuthModal({ onClose }: Props) {
           : await supabase.auth.signUp({
               email: email.trim(),
               password,
-              options: { data: { display_name: displayName.trim() } },
+              options: { data: { display_name: displayName.trim() }, emailRedirectTo: window.location.origin },
             });
 
       if (result.error) throw result.error;
@@ -39,11 +39,9 @@ export default function AuthModal({ onClose }: Props) {
       }
     } catch (cause) {
       console.error('authentication failed', cause);
-      setError(
-        mode === 'login'
-          ? 'Не удалось войти. Проверьте email и пароль.'
-          : 'Не удалось создать аккаунт. Проверьте данные и попробуйте снова.'
-      );
+      // Show the exact reason the sign-in service returned, so the cause is visible.
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      setError(`${mode === 'login' ? 'Не удалось войти' : 'Не удалось создать аккаунт'}: ${reason}`);
     } finally {
       setBusy(false);
     }
@@ -108,7 +106,7 @@ export default function AuthModal({ onClose }: Props) {
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             className="w-full rounded-xl border border-neutral-200 px-4 py-3 text-sm outline-hidden focus:border-cyan-400"
           />
-          {error && <p className="text-sm text-rose-500">{error}</p>}
+          {error && <p role="alert" className="text-sm text-rose-500">{error}</p>}
           {notice && <p className="text-sm text-emerald-600">{notice}</p>}
           <button
             disabled={busy}
