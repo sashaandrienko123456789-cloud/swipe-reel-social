@@ -113,7 +113,7 @@ export default function App() {
       .from('videos')
       .select(
         `id, user_id, video_url, thumb_url, description, music_name, views_count, created_at,
-         profiles(id, username, display_name, avatar_url, banner_url),
+         profiles!videos_user_id_fkey(id, username, display_name, avatar_url, banner_url),
          video_likes(count),
          comments(count)`
       )

@@ -40,7 +40,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
     const [commentsRes, likesRes] = await Promise.all([
       supabase
         .from('comments')
-        .select('id, body, created_at, user_id, profiles(username, avatar_url)')
+        .select('id, body, created_at, user_id, profiles!comments_user_id_fkey(username, avatar_url)')
         .eq('video_id', video.id)
         .order('created_at', { ascending: false })
         .limit(100),
@@ -72,7 +72,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
     const { data, error: sendError } = await supabase
       .from('comments')
       .insert({ video_id: video.id, user_id: currentUserId, body })
-      .select('id, body, created_at, user_id, profiles(username, avatar_url)')
+      .select('id, body, created_at, user_id, profiles!comments_user_id_fkey(username, avatar_url)')
       .single();
     if (!sendError && data) {
       const added = await withAvatar(data as unknown as CommentRow);
@@ -142,7 +142,7 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
         <div className="mx-auto mt-2 h-1.5 w-12 rounded-full bg-neutral-200" />
         <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-100">
           <span className="font-semibold text-neutral-900">
-            {formatCount(Math.max(video.comments_count, comments.length))} комментариев
+            Комментарии: {formatCount(Math.max(video.comments_count, comments.length))}
           </span>
           <button onClick={onClose} aria-label="Закрыть">
             <X className="w-6 h-6 text-neutral-500" />
