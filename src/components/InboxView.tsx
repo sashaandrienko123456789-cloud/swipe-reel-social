@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Heart, Inbox, MessageCircle } from 'lucide-react';
+import { Check, Clapperboard, Heart, Inbox, MessageCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { resolveMediaUrl } from '@/lib/storage';
 import { timeAgo } from '@/lib/format';
@@ -50,7 +50,7 @@ export default function InboxView({ userId, followingIds, refreshKey, onFollowBa
         .limit(100),
       supabase
         .from('messages')
-        .select(`id, body, created_at, sender_id, recipient_id, sender:profiles!messages_sender_id_fkey(${PEER_FIELDS}), recipient:profiles!messages_recipient_id_fkey(${PEER_FIELDS})`)
+        .select(`id, body, video_id, created_at, sender_id, recipient_id, sender:profiles!messages_sender_id_fkey(${PEER_FIELDS}), recipient:profiles!messages_recipient_id_fkey(${PEER_FIELDS})`)
         .order('created_at', { ascending: false })
         .limit(300),
     ]).then(async ([noticesRes, messagesRes]) => {
@@ -110,7 +110,7 @@ export default function InboxView({ userId, followingIds, refreshKey, onFollowBa
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-bold text-white">{chat.peer.display_name || `@${chat.peer.username}`}</span>
-                      <span className="block truncate text-xs text-neutral-400">{chat.fromMe ? 'Вы: ' : ''}{chat.lastBody}</span>
+                      <span className="block truncate text-xs text-neutral-400">{chat.fromMe ? 'Вы: ' : ''}{chat.lastIsVideo ? <><Clapperboard className="mr-1 inline h-3.5 w-3.5" />Видео</> : chat.lastBody}</span>
                     </span>
                     <span className="shrink-0 text-xs text-neutral-500">{timeAgo(chat.lastAt)}</span>
                   </button>

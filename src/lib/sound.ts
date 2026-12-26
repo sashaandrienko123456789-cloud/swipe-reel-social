@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-// Sound is off until the visitor first touches the screen, then stays on for every video.
-let muted = true;
+// Sound is on from the start. It turns off only while the browser refuses to play with sound
+// (iPhone Safari before the first touch) and comes back at the visitor's next touch.
+let muted = false;
+let unlockedAt = 0;
 const listeners = new Set<() => void>();
 
 export function setMuted(next: boolean) {
@@ -22,5 +24,102 @@ function subscribe(listener: () => void) {
 }
 
 export function useMuted(): boolean {
-  return useSyncExternalStore(subscribe, isMuted, () => true);
+  return useSyncExternalStore(subscribe, isMuted, () => false);
+}
+
+type ActiveVideo = { el: HTMLVideoElement; hasMusic: boolean; mayPlay: () => boolean };
+const activeVideos = new Set<ActiveVideo>();
+let installed = false;
+
+/** Turns the sound back on for the video on screen. Must run inside a touch or click. */
+export function unlockSound() {
+  if (!muted) return;
+  unlockedAt = Date.now();
+  activeVideos.forEach((entry) => {
+    if (!entry.hasMusic) entry.el.muted = false;
+    if (entry.mayPlay()) void entry.el.play().catch(() => undefined);
+  });
+  setMuted(false);
+}
+
+/** True right after a touch that only turned the sound on, so that touch does not also pause. */
+export function justUnlocked(): boolean {
+  return Date.now() - unlockedAt < 600;
+}
+
+/** The video on screen registers here so the first touch anywhere can give it sound. */
+export function registerActiveVideo(entry: ActiveVideo): () => void {
+  activeVideos.add(entry);
+  if (!installed && typeof window !== 'undefined') {
+    installed = true;
+    for (const type of ['touchstart', 'pointerdown', 'click'] as const) {
+      window.addEventListener(type, unlockSound, { capture: true, passive: true });
+    }
+  }
+  return () => {
+    activeVideos.delete(entry);
+  };
+}
+
+/** Keeps a music track in step with a video: starts, pauses and seeks together with it. */
+export function followVideo(video: HTMLVideoElement, audio: HTMLAudioElement, mayPlay: () => boolean = () => true, onBlocked?: () => void) {
+  const align = () => {
+    const length = audio.duration;
+    try {
+      audio.currentTime = Number.isFinite(length) && length > 0 ? video.currentTime % length : 0;
+    } catch {
+      // not seekable yet
+    }
+  };
+  const start = () => {
+    if (video.paused || !mayPlay()) return;
+    align();
+    audio.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') onBlocked?.();
+    });
+  };
+  const stop = () => audio.pause();
+  video.addEventListener('play', start);
+  video.addEventListener('pause', stop);
+  video.addEventListener('seeked', align);
+  start();
+  return {
+    start,
+    dispose() {
+      video.removeEventListener('play', start);
+      video.removeEventListener('pause', stop);
+      video.removeEventListener('seeked', align);
+    },
+  };
+}
+
+// One shared player for feed music: once a touch has started it, the phone lets it play every next track.
+let music: HTMLAudioElement | null = null;
+let musicOwner: HTMLVideoElement | null = null;
+
+/** Plays a video's chosen track alongside it in the feed. Returns the function that stops it. */
+export function playMusicWith(video: HTMLVideoElement, url: string, volume: number): () => void {
+  if (!music) {
+    music = new Audio();
+    music.loop = true;
+    music.preload = 'auto';
+  }
+  const audio = music;
+  if (audio.src !== url) audio.src = url;
+  audio.volume = volume;
+  musicOwner = video;
+  const link = followVideo(video, audio, () => !muted, () => setMuted(true));
+  const onSoundChange = () => {
+    if (muted) audio.pause();
+    else link.start();
+  };
+  listeners.add(onSoundChange);
+  return () => {
+    listeners.delete(onSoundChange);
+    link.dispose();
+    if (musicOwner === video) {
+      audio.pause();
+      musicOwner = null;
+    }
+  };
 }

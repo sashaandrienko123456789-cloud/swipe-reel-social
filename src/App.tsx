@@ -33,6 +33,7 @@ type RawVideoRow = {
   thumb_url: string | null;
   description: string | null;
   music_name: string | null;
+  audio_url: string | null;
   views_count: number | null;
   created_at: string;
   profiles: Partial<Video['profiles']> | null;
@@ -112,7 +113,7 @@ export default function App() {
     const videosRes = await supabase
       .from('videos')
       .select(
-        `id, user_id, video_url, thumb_url, description, music_name, views_count, created_at,
+        `id, user_id, video_url, thumb_url, description, music_name, audio_url, views_count, created_at,
          profiles!videos_user_id_fkey(id, username, display_name, avatar_url, banner_url),
          video_likes(count),
          comments(count)`
@@ -166,6 +167,7 @@ export default function App() {
           thumb_url: thumbUrl,
           description: (row.description as string | null) ?? '',
           music_name: (row.music_name as string | null) ?? 'Оригинальный звук',
+          audio_url: row.audio_url ?? null,
           views_count: (row.views_count as number) ?? 0,
           created_at: row.created_at as string,
           profiles: {

@@ -24,3 +24,16 @@ export function timeAgo(iso: string): string {
   const months = Math.floor(days / 30);
   return `${months} мес`;
 }
+
+const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
+/** Visit time for the profile guests list: «Сегодня в 12:30», «Вчера в 09:05», «3 дек в 18:00». */
+export function formatVisitTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  const clock = `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
+  const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
+  if (days <= 0) return `Сегодня в ${clock}`;
+  if (days === 1) return `Вчера в ${clock}`;
+  return `${date.getDate()} ${MONTHS[date.getMonth()] ?? ''} в ${clock}`;
+}

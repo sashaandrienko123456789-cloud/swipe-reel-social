@@ -129,6 +129,7 @@ export type Database = {
           id: string
           recipient_id: string
           sender_id: string
+          video_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -137,6 +138,7 @@ export type Database = {
           id?: string
           recipient_id: string
           sender_id?: string
+          video_id?: string | null
         }
         Update: {
           body?: string
@@ -144,6 +146,7 @@ export type Database = {
           id?: string
           recipient_id?: string
           sender_id?: string
+          video_id?: string | null
         }
         Relationships: [
           {
@@ -158,6 +161,13 @@ export type Database = {
             columns: ["sender_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "videos"
             referencedColumns: ["id"]
           },
         ]
@@ -216,20 +226,26 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          is_seen: boolean
           profile_id: string
+          viewed_at: string
           viewer_id: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
+          is_seen?: boolean
           profile_id: string
+          viewed_at?: string
           viewer_id: string
         }
         Update: {
           created_at?: string
           id?: string
+          is_seen?: boolean
           profile_id?: string
+          viewed_at?: string
           viewer_id?: string
         }
         Relationships: [
@@ -282,6 +298,46 @@ export type Database = {
           username?: string
         }
         Relationships: []
+      }
+      stories: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          user_id: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          user_id?: string
+          video_id: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          user_id?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stories_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stories_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "videos"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       video_likes: {
         Row: {
@@ -393,10 +449,12 @@ export type Database = {
       }
       videos: {
         Row: {
+          audio_url: string | null
           created_at: string
           description: string | null
           id: string
           music_name: string | null
+          shares_count: number
           thumb_url: string | null
           user_id: string
           video_url: string
@@ -404,20 +462,24 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          audio_url?: string | null
           created_at?: string
           description?: string | null
           id?: string
           music_name?: string | null
+          shares_count?: number
           thumb_url?: string | null
           user_id: string
           video_url: string
           views_count?: number
         }
         Update: {
+          audio_url?: string | null
           created_at?: string
           description?: string | null
           id?: string
           music_name?: string | null
+          shares_count?: number
           thumb_url?: string | null
           user_id?: string
           video_url?: string
@@ -438,7 +500,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      increment_video_shares: {
+        Args: { p_video_id: string }
+        Returns: undefined
+      }
+      increment_video_views: {
+        Args: { p_video_id: string }
+        Returns: undefined
+      }
+      record_profile_view: {
+        Args: { p_profile_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

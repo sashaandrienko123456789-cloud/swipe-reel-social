@@ -11,7 +11,8 @@ export type Profile = {
 
 export type ProfileVisitor = {
   id: string;
-  created_at: string;
+  viewed_at: string;
+  is_seen: boolean;
   profile: {
     id: string;
     username: string;
@@ -27,7 +28,9 @@ export type Video = {
   thumb_url: string | null;
   description: string | null;
   music_name: string | null;
+  audio_url: string | null;
   views_count: number;
+  shares_count: number;
   created_at: string;
   profiles: {
     id: string;

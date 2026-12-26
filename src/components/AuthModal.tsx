@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { LoaderCircle, LockKeyhole, X } from 'lucide-react';
+import { Eye, EyeOff, LoaderCircle, LockKeyhole, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 type Props = {
@@ -16,6 +16,7 @@ export default function AuthModal({ onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,16 +97,27 @@ export default function AuthModal({ onClose }: Props) {
             autoComplete="email"
             className="w-full rounded-xl border border-neutral-200 px-4 py-3 text-sm outline-hidden focus:border-cyan-400"
           />
-          <input
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            type="password"
-            placeholder="Пароль"
-            required
-            minLength={6}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            className="w-full rounded-xl border border-neutral-200 px-4 py-3 text-sm outline-hidden focus:border-cyan-400"
-          />
+          <div className="relative">
+            <input
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              type={showPassword ? 'text' : 'password'}
+              placeholder="Пароль"
+              required
+              minLength={6}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              className="w-full rounded-xl border border-neutral-200 py-3 pl-4 pr-12 text-sm outline-hidden focus:border-cyan-400"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((shown) => !shown)}
+              aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+              aria-pressed={showPassword}
+              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-neutral-500"
+            >
+              {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            </button>
+          </div>
           {error && <p role="alert" className="text-sm text-rose-500">{error}</p>}
           {notice && <p className="text-sm text-emerald-600">{notice}</p>}
           <button

@@ -15,6 +15,13 @@
       "when": 1798152740468,
       "tag": "0001_saves_like_notifications_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798245315962,
+      "tag": "0002_views_guests_share_stories",
+      "breakpoints": true
     }
   ]
 }
