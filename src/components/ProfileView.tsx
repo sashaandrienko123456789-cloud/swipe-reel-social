@@ -64,6 +64,7 @@ export default function ProfileView({
   const listVideos = shownTab === 'posts' ? videos : shownTab === 'saved' ? savedVideos : likedVideos;
   const emptyText = shownTab === 'posts' ? 'Пока нет видео' : shownTab === 'saved' ? 'В избранном пока пусто' : 'Нет понравившихся видео';
   const status = profile.status?.trim();
+  const newVisitors = visitors.filter((visitor) => !visitor.is_seen).length;
 
   async function selectMedia(kind: 'avatar' | 'banner', file: File | undefined) {
     if (!file || !onUpdateMedia) return;
@@ -104,9 +105,9 @@ export default function ProfileView({
               <div className="flex items-center gap-2">
                 <button onClick={onOpenVisitors} aria-label="Просмотры профиля" className={ROUND_BUTTON}>
                   <Eye className="h-4 w-4" />
-                  {visitors.length > 0 && (
+                  {newVisitors > 0 && (
                     <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
-                      {formatCount(visitors.length)}
+                      {formatCount(newVisitors)}
                     </span>
                   )}
                 </button>

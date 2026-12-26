@@ -35,6 +35,7 @@ type RawVideoRow = {
   music_name: string | null;
   audio_url: string | null;
   views_count: number | null;
+  shares_count: number | null;
   created_at: string;
   profiles: Partial<Video['profiles']> | null;
   video_likes: Array<{ count: number }> | null;
@@ -113,7 +114,7 @@ export default function App() {
     const videosRes = await supabase
       .from('videos')
       .select(
-        `id, user_id, video_url, thumb_url, description, music_name, audio_url, views_count, created_at,
+        `id, user_id, video_url, thumb_url, description, music_name, audio_url, views_count, shares_count, created_at,
          profiles!videos_user_id_fkey(id, username, display_name, avatar_url, banner_url),
          video_likes(count),
          comments(count)`
@@ -169,6 +170,7 @@ export default function App() {
           music_name: (row.music_name as string | null) ?? 'Оригинальный звук',
           audio_url: row.audio_url ?? null,
           views_count: (row.views_count as number) ?? 0,
+          shares_count: row.shares_count ?? 0,
           created_at: row.created_at as string,
           profiles: {
             id: rawProfile.id ?? '',
@@ -192,20 +194,22 @@ export default function App() {
   const loadProfileVisitors = useCallback(async (profileId: string) => {
     const { data, error: visitorsError } = await supabase
       .from('profile_views')
-      .select('id, created_at, viewer_id, profiles!profile_views_viewer_id_fkey(id, username, display_name, avatar_url)')
+      .select('id, viewed_at, is_seen, viewer_id, profiles!profile_views_viewer_id_fkey(id, username, display_name, avatar_url)')
       .eq('profile_id', profileId)
-      .order('created_at', { ascending: false })
+      .order('viewed_at', { ascending: false })
       .limit(100);
     if (visitorsError || !data) return;
     const rows = data as unknown as Array<{
       id: string;
-      created_at: string;
+      viewed_at: string;
+      is_seen: boolean;
       profiles: ProfileVisitor['profile'];
     }>;
     const hydrated = await Promise.all(
       rows.map(async (row) => ({
         id: row.id,
-        created_at: row.created_at,
+        viewed_at: row.viewed_at,
+        is_seen: row.is_seen,
         profile: {
           ...row.profiles,
           avatar_url: await resolveMediaUrl(row.profiles.avatar_url),
@@ -270,7 +274,7 @@ export default function App() {
 
   useEffect(() => {
     if (!session || !profileViewId || profileViewId === session.user.id) return;
-    supabase.from('profile_views').insert({ profile_id: profileViewId, viewer_id: session.user.id }).then(({ error: visitError }) => {
+    supabase.rpc('record_profile_view', { p_profile_id: profileViewId }).then(({ error: visitError }) => {
       if (visitError) console.error('profile visit tracking failed', visitError);
     });
   }, [session, profileViewId]);
@@ -531,6 +535,16 @@ export default function App() {
     setViewer(null);
   }, [session]);
 
+  // Opening the guests list marks every visit as seen, so the eye badge clears until the next visit.
+  function openVisitors() {
+    setProfileVisitorsOpen(true);
+    if (!session || !profileVisitors.some((visitor) => !visitor.is_seen)) return;
+    setProfileVisitors((current) => current.map((visitor) => ({ ...visitor, is_seen: true })));
+    supabase.from('profile_views').update({ is_seen: true }).eq('profile_id', session.user.id).eq('is_seen', false).then(({ error: seenError }) => {
+      if (seenError) console.error('guests seen update failed', seenError);
+    });
+  }
+
   // Closes every profile, player and window that sits on top of the main screens.
   function closeOverlays() {
     setProfileViewId(null);
@@ -634,7 +648,7 @@ export default function App() {
         {tab === 'discover' && <Discover videos={videos} onOpenProfile={openProfile} onLike={toggleLike} />}
         {tab === 'inbox' && <InboxView userId={session?.user.id ?? null} followingIds={followingIds} refreshKey={inboxRefresh} onFollowBack={followUser} onLogin={() => setAuthOpen(true)} onOpenChat={setChatWith} onOpenProfile={openOtherProfile} onOpenVideo={(videoId) => session && openProfileVideo(session.user.id, 'posts', videoId)} />}
 
-        {tab === 'profile' && profile && <ProfileView profile={profile} isMe isFollowing={false} followers={profileStats.followers} following={profileStats.following} likesTotal={videos.filter((video) => video.user_id === profile.id).reduce((sum, video) => sum + video.likes_count, 0)} videos={videos.filter((video) => video.user_id === profile.id).map(toProfileVideo)} likedVideos={myLikedVideos} savedVideos={mySavedVideos} onOpenFollowList={(kind) => setFollowList({ profileId: profile.id, kind })} visitors={profileVisitors} onFollow={() => {}} onClose={() => setTab('home')} onLogout={signOut} onEdit={() => { setProfileEditError(null); setProfileEditOpen(true); }} onEditStatus={() => { setStatusError(null); setStatusOpen(true); }} onOpenVisitors={() => setProfileVisitorsOpen(true)} onOpenVideo={(list, videoId) => openProfileVideo(profile.id, list, videoId)} onUpdateMedia={updateProfileMedia} />}
+        {tab === 'profile' && profile && <ProfileView profile={profile} isMe isFollowing={false} followers={profileStats.followers} following={profileStats.following} likesTotal={videos.filter((video) => video.user_id === profile.id).reduce((sum, video) => sum + video.likes_count, 0)} videos={videos.filter((video) => video.user_id === profile.id).map(toProfileVideo)} likedVideos={myLikedVideos} savedVideos={mySavedVideos} onOpenFollowList={(kind) => setFollowList({ profileId: profile.id, kind })} visitors={profileVisitors} onFollow={() => {}} onClose={() => setTab('home')} onLogout={signOut} onEdit={() => { setProfileEditError(null); setProfileEditOpen(true); }} onEditStatus={() => { setStatusError(null); setStatusOpen(true); }} onOpenVisitors={openVisitors} onOpenVideo={(list, videoId) => openProfileVideo(profile.id, list, videoId)} onUpdateMedia={updateProfileMedia} />}
 
         <nav className="absolute inset-x-0 bottom-0 z-[45] flex h-14 items-center justify-around border-t border-white/10 bg-black/95">
           {navItems.slice(0, 2).map((item) => <button key={item.key} onClick={() => goToTab(item.key)} className={`flex flex-col items-center transition-colors ${tab === item.key ? 'text-white' : 'text-white/50'}`}>{item.icon}<span className="mt-0.5 text-[10px]">{item.label}</span></button>)}
@@ -647,11 +661,11 @@ export default function App() {
         </nav>
 
         {commentsFor && session && <CommentsPanel video={commentsFor} currentUserId={session.user.id} onClose={() => setCommentsFor(null)} onCountChange={onCommentsCountChange} />}
-        {profileViewData && <ProfileView profile={profileViewData.profile} isMe={profileViewData.isMe} isFollowing={profileViewData.isFollowing} followers={profileViewData.followers} following={profileViewData.following} likesTotal={profileViewData.likesTotal} videos={profileViewData.videos} likedVideos={profileViewData.isMe ? myLikedVideos : []} savedVideos={profileViewData.isMe ? mySavedVideos : []} onOpenFollowList={(kind) => setFollowList({ profileId: profileViewData.profile.id, kind })} onMessage={profileViewData.isMe ? undefined : () => setChatWith({ id: profileViewData.profile.id, username: profileViewData.profile.username, display_name: profileViewData.profile.display_name, avatar_url: profileViewData.profile.avatar_url })} visitors={profileViewData.isMe ? profileVisitors : []} onFollow={() => toggleFollow(profileViewData.profile.id)} onClose={() => setProfileViewId(null)} onLogout={signOut} onEdit={() => { setProfileEditError(null); setProfileEditOpen(true); }} onEditStatus={profileViewData.isMe ? () => { setStatusError(null); setStatusOpen(true); } : undefined} onOpenVisitors={() => setProfileVisitorsOpen(true)} onOpenVideo={(list, videoId) => openProfileVideo(profileViewData.profile.id, list, videoId)} onUpdateMedia={profileViewData.isMe ? updateProfileMedia : undefined} />}
+        {profileViewData && <ProfileView profile={profileViewData.profile} isMe={profileViewData.isMe} isFollowing={profileViewData.isFollowing} followers={profileViewData.followers} following={profileViewData.following} likesTotal={profileViewData.likesTotal} videos={profileViewData.videos} likedVideos={profileViewData.isMe ? myLikedVideos : []} savedVideos={profileViewData.isMe ? mySavedVideos : []} onOpenFollowList={(kind) => setFollowList({ profileId: profileViewData.profile.id, kind })} onMessage={profileViewData.isMe ? undefined : () => setChatWith({ id: profileViewData.profile.id, username: profileViewData.profile.username, display_name: profileViewData.profile.display_name, avatar_url: profileViewData.profile.avatar_url })} visitors={profileViewData.isMe ? profileVisitors : []} onFollow={() => toggleFollow(profileViewData.profile.id)} onClose={() => setProfileViewId(null)} onLogout={signOut} onEdit={() => { setProfileEditError(null); setProfileEditOpen(true); }} onEditStatus={profileViewData.isMe ? () => { setStatusError(null); setStatusOpen(true); } : undefined} onOpenVisitors={openVisitors} onOpenVideo={(list, videoId) => openProfileVideo(profileViewData.profile.id, list, videoId)} onUpdateMedia={profileViewData.isMe ? updateProfileMedia : undefined} />}
         {uploadOpen && session && <UploadModal profileId={session.user.id} onClose={() => setUploadOpen(false)} onUploaded={() => { setUploadOpen(false); loadVideos(session.user.id); setTab('home'); }} />}
         {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
         {profileEditOpen && profile && <EditProfileModal profile={profile} saving={profileEditSaving} error={profileEditError} onClose={() => setProfileEditOpen(false)} onSave={saveProfile} />}
-        {profileVisitorsOpen && <ProfileViewsModal visitors={profileVisitors} onClose={() => setProfileVisitorsOpen(false)} />}
+        {profileVisitorsOpen && <ProfileViewsModal visitors={profileVisitors} followingIds={followingIds} onToggleFollow={(id) => void toggleFollow(id)} onOpenProfile={(id) => { setProfileVisitorsOpen(false); openOtherProfile(id); }} onClose={() => setProfileVisitorsOpen(false)} />}
         {statusOpen && <StatusModal initialStatus={profile?.status ?? ''} saving={statusSaving} error={statusError} onClose={() => setStatusOpen(false)} onSave={saveStatus} />}
         {followList && <FollowListModal profileId={followList.profileId} kind={followList.kind} currentUserId={session?.user.id ?? null} followingIds={followingIds} onToggleFollow={(id) => void toggleFollow(id)} onOpenProfile={openOtherProfile} onClose={() => setFollowList(null)} />}
         {chatWith && session && <ChatView me={session.user.id} peer={chatWith} onClose={() => { setChatWith(null); setInboxRefresh((value) => value + 1); }} />}
