@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { Home, Search, Plus, User, Inbox, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { ensureProfile } from '@/lib/identity';
+import { shouldForgetSession } from '@/lib/remember';
 import { MEDIA_BUCKET, resolveMediaUrl, uploadMedia, validateImageFile } from '@/lib/storage';
 import type { Profile, ProfileVisitor, Video } from '@/lib/types';
 import VideoCard from '@/components/VideoCard';
@@ -92,7 +93,9 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
+    // A sign-in made without «Запомнить меня» ends once the tab it was made in is closed.
+    const forgotten = shouldForgetSession() ? supabase.auth.signOut().catch(() => undefined) : Promise.resolve();
+    forgotten.then(() => supabase.auth.getSession()).then(({ data }) => {
       if (mounted) {
         setSession(data.session);
         setAuthLoading(false);
