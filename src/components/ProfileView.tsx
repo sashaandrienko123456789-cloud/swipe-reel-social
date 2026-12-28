@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Bookmark, Eye, Grid3X3, Heart, ImagePlus, Menu, MessageCircle, Pencil, Play, Plus, X } from 'lucide-react';
+import { MessageCircle, Play, Plus, X } from 'lucide-react';
+import { NeonBookmarkIcon, NeonEyeIcon, NeonFrameIcon, NeonGridIcon, NeonHeartTabIcon, NeonMenuIcon, NeonPencilIcon } from '@/components/NeonButtons';
 import { formatCount } from '@/lib/format';
 import VideoThumb from '@/components/VideoThumb';
 import { DEFAULT_BANNER_URL } from '@/lib/identity';
@@ -26,10 +27,13 @@ type Props = {
   onOpenVideo: (list: 'posts' | 'saved' | 'liked', videoId: string) => void;
   onOpenFollowList: (kind: 'followers' | 'following') => void;
   onMessage?: (() => void) | undefined;
+  /** The person has an active story: the avatar gets the story ring and opens it. */
+  hasStory?: boolean | undefined;
+  onOpenStory?: (() => void) | undefined;
   onUpdateMedia?: ((kind: 'avatar' | 'banner', file: File) => Promise<void>) | undefined;
 };
 
-const ROUND_BUTTON = 'relative flex h-[34px] w-[34px] items-center justify-center rounded-full bg-black/40 text-white active:bg-black/60';
+const ROUND_BUTTON = 'relative flex h-[34px] w-[34px] items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md active:bg-black/60';
 const SPINNER = 'h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white';
 
 export default function ProfileView({
@@ -52,6 +56,8 @@ export default function ProfileView({
   onOpenVideo,
   onOpenFollowList,
   onMessage,
+  hasStory = false,
+  onOpenStory,
   onUpdateMedia,
 }: Props) {
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -79,7 +85,14 @@ export default function ProfileView({
     }
   }
 
-  const avatar = (
+  const showStory = hasStory && Boolean(onOpenStory);
+  const avatar = showStory ? (
+    <span data-story="true" className="story-ring block h-[82px] w-[82px] rounded-full p-[4px]">
+      <span className="block h-full w-full overflow-hidden rounded-full border-2 border-white bg-neutral-200">
+        {profile.avatar_url && <img src={profile.avatar_url} alt={profile.username} className="h-full w-full object-cover" />}
+      </span>
+    </span>
+  ) : (
     <span className="block h-[82px] w-[82px] overflow-hidden rounded-full border-[3px] border-white bg-neutral-200 shadow-md">
       {profile.avatar_url && <img src={profile.avatar_url} alt={profile.username} className="h-full w-full object-cover" />}
     </span>
@@ -87,14 +100,14 @@ export default function ProfileView({
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col bg-white animate-[slideUp_0.25s_ease-out]">
-      <div className="relative flex-1 overflow-y-auto pb-14">
+      <div className="relative flex-1 overflow-y-auto overscroll-none pb-(--nav-h)">
         <div className="relative h-[130px] bg-neutral-950">
           <img src={profile.banner_url || DEFAULT_BANNER_URL} alt="Обложка профиля" className="absolute inset-0 h-full w-full object-cover" />
           <div className="absolute inset-0 bg-linear-to-b from-transparent via-transparent to-white" />
           <div className="absolute inset-x-0 top-0 z-30 flex items-start justify-between px-3 pt-3">
             {isMe ? (
               <button onClick={onEdit} aria-label="Редактировать профиль" className={ROUND_BUTTON}>
-                <Pencil className="h-4 w-4" />
+                <NeonPencilIcon className="h-5 w-5" />
               </button>
             ) : (
               <button onClick={onClose} aria-label="Закрыть" className={ROUND_BUTTON}>
@@ -104,7 +117,7 @@ export default function ProfileView({
             {isMe && (
               <div className="flex items-center gap-2">
                 <button onClick={onOpenVisitors} aria-label="Просмотры профиля" className={ROUND_BUTTON}>
-                  <Eye className="h-4 w-4" />
+                  <NeonEyeIcon className="h-5 w-5" />
                   {newVisitors > 0 && (
                     <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
                       {formatCount(newVisitors)}
@@ -112,11 +125,11 @@ export default function ProfileView({
                   )}
                 </button>
                 <button onClick={() => bannerInputRef.current?.click()} aria-label="Изменить обложку" className={ROUND_BUTTON}>
-                  {updatingMedia === 'banner' ? <span className={SPINNER} /> : <ImagePlus className="h-4 w-4" />}
+                  {updatingMedia === 'banner' ? <span className={SPINNER} /> : <NeonFrameIcon className="h-5 w-5" />}
                 </button>
                 <div className="relative">
                   <button onClick={() => setMenuOpen((open) => !open)} aria-label="Меню" aria-expanded={menuOpen} className={ROUND_BUTTON}>
-                    <Menu className="h-4 w-4" />
+                    <NeonMenuIcon className="h-5 w-5" />
                   </button>
                   {menuOpen && (
                     <>
@@ -155,11 +168,17 @@ export default function ProfileView({
               status && <span className="mb-1 max-w-[150px] truncate rounded-2xl rounded-br-sm bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-900 shadow-md">{status}</span>
             )}
             {isMe ? (
-              <button onClick={() => avatarInputRef.current?.click()} aria-label="Изменить аватарку" className="relative">
-                {avatar}
-                <span className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-sky-400 text-white ring-2 ring-white">
+              <span className="relative block">
+                <button onClick={() => (showStory ? onOpenStory?.() : avatarInputRef.current?.click())} aria-label={showStory ? 'Открыть вашу историю' : 'Изменить аватарку'} className="block rounded-full">
+                  {avatar}
+                </button>
+                <button onClick={() => avatarInputRef.current?.click()} aria-label="Изменить аватарку" tabIndex={showStory ? 0 : -1} className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-sky-400 text-white ring-2 ring-white">
                   {updatingMedia === 'avatar' ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Plus className="h-4 w-4" strokeWidth={3} />}
-                </span>
+                </button>
+              </span>
+            ) : showStory ? (
+              <button onClick={() => onOpenStory?.()} aria-label={`История @${profile.username}`} className="block rounded-full">
+                {avatar}
               </button>
             ) : (
               avatar
@@ -179,9 +198,9 @@ export default function ProfileView({
         </div>
 
         <div className={`grid border-b border-neutral-200 text-neutral-400 ${isMe ? 'grid-cols-3' : 'grid-cols-1'}`}>
-          <TabButton label="Видео" active={shownTab === 'posts'} onClick={() => setTab('posts')} icon={<Grid3X3 className="h-5 w-5" />} />
-          {isMe && <TabButton label="Избранное" active={shownTab === 'saved'} onClick={() => setTab('saved')} icon={<Bookmark className={`h-5 w-5 ${shownTab === 'saved' ? 'fill-amber-400 text-amber-400' : ''}`} />} />}
-          {isMe && <TabButton label="Понравившиеся" active={shownTab === 'liked'} onClick={() => setTab('liked')} icon={<Heart className={`h-5 w-5 ${shownTab === 'liked' ? 'fill-rose-500 text-rose-500' : ''}`} />} />}
+          <TabButton label="Видео" active={shownTab === 'posts'} onClick={() => setTab('posts')} icon={<NeonGridIcon className="h-6 w-6" active={shownTab === 'posts'} />} />
+          {isMe && <TabButton label="Избранное" active={shownTab === 'saved'} onClick={() => setTab('saved')} icon={<span className={shownTab === 'saved' ? '' : 'opacity-55'}><NeonBookmarkIcon className="h-6 w-6" active={shownTab === 'saved'} /></span>} />}
+          {isMe && <TabButton label="Понравившиеся" active={shownTab === 'liked'} onClick={() => setTab('liked')} icon={<NeonHeartTabIcon className="h-6 w-6" active={shownTab === 'liked'} />} />}
         </div>
         <div className="grid grid-cols-3 gap-[1px] bg-white">
           {listVideos.map((video) => (

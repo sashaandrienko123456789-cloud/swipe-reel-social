@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Grid3x3, Images, LoaderCircle, Music, Pause, Play, SwitchCamera, Timer, Upload, Volume2, X, Zap } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { ArrowLeft, Ban, Check, Grid3x3, Images, LoaderCircle, Music, Pause, Play, Sparkles, SwitchCamera, Timer, Upload, Volume2, X, Zap } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
 import { MAX_UPLOAD_SIZE } from '@/lib/storage';
-import { uploadVideoToCloudinary } from '@/lib/cloudinary';
+import PhotoMontage from '@/components/PhotoMontage';
+import { CAMERA_EFFECTS, EFFECT_TABS, createEffectRenderer, effectsForTab, type EffectId, type EffectRenderer, type EffectTabId } from '@/lib/cameraEffects';
+import { uploadImageToCloudinary, uploadVideoToCloudinary } from '@/lib/cloudinary';
+import { SLIDE_SECONDS, pickFromGallery, shrinkPhoto } from '@/lib/photos';
 import { VIDEO_FILTERS, withFilter, type VideoFilterId } from '@/lib/filters';
 import { DURATION_OPTIONS, TIMER_DELAYS, formatClock, isVideoLengthAllowed, recordLimit, shouldStopRecording } from '@/lib/recording';
 import { followVideo } from '@/lib/sound';
@@ -20,20 +23,28 @@ type Facing = 'user' | 'environment';
 const RECORDER_TYPES = ['video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 const RING = 2 * Math.PI * 36;
 
+/** Length of a picked video in seconds; NaN when the phone does not report it within a few seconds. */
 function readVideoDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const probe = document.createElement('video');
+    let done = false;
+    const finish = (value: number) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(value);
+    };
+    // iPhones often never report metadata for a video that is not on the page: do not wait forever.
+    const timer = window.setTimeout(() => finish(Number.NaN), 4000);
     probe.preload = 'metadata';
-    probe.onloadedmetadata = () => {
-      URL.revokeObjectURL(url);
-      resolve(probe.duration);
-    };
-    probe.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(Number.NaN);
-    };
+    probe.muted = true;
+    probe.playsInline = true;
+    probe.onloadedmetadata = () => finish(probe.duration);
+    probe.onerror = () => finish(Number.NaN);
     probe.src = url;
+    probe.load();
   });
 }
 
@@ -48,6 +59,10 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
   const [timerDelay, setTimerDelay] = useState<number>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [limit, setLimit] = useState<number>(15);
+  const [mode, setMode] = useState<'video' | 'photo'>('video');
+  const [effect, setEffect] = useState<EffectId>('none');
+  const [effectsOpen, setEffectsOpen] = useState(false);
+  const [effectTab, setEffectTab] = useState<EffectTabId>('trend');
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [filter, setFilter] = useState<VideoFilterId>('original');
@@ -59,6 +74,9 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
 
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const [autoEdit, setAutoEdit] = useState(true);
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -73,10 +91,20 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
   const startedAtRef = useRef(0);
   const tickRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
+  /** The video taken from the gallery, while its length may still be unknown. */
+  const pickedVideoRef = useRef<File | null>(null);
   const musicRef = useRef<HTMLAudioElement>(null);
   const trackAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const ownSoundUrlRef = useRef<string | null>(null);
+  const fxCanvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<EffectRenderer | null>(null);
+  const fxTracksRef = useRef<MediaStreamTrack[]>([]);
+  const effectRef = useRef<EffectId>(effect);
+  effectRef.current = effect;
+  const facingRef = useRef<Facing>(facing);
+  facingRef.current = facing;
+  const fxOn = effect !== 'none';
 
   const filterStyle = VIDEO_FILTERS.find((item) => item.id === filter)?.css ?? 'none';
   const activeLimit = recordLimit(limit);
@@ -144,12 +172,46 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     return () => URL.revokeObjectURL(url);
   }, [videoFile]);
 
+  useEffect(() => {
+    const urls = photoFiles.map((file) => URL.createObjectURL(file));
+    setPhotoUrls(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [photoFiles]);
+
+  // The chosen effect is drawn over the camera on every frame.
+  useEffect(() => {
+    const canvas = fxCanvasRef.current;
+    const video = liveRef.current;
+    if (stage !== 'camera' || !fxOn || !canvas || !video) return;
+    const renderer = createEffectRenderer(canvas, video, () => ({ effect: effectRef.current, mirror: facingRef.current === 'user' }));
+    rendererRef.current = renderer;
+    renderer.start();
+    return () => {
+      renderer.stop();
+      rendererRef.current = null;
+    };
+  }, [stage, fxOn]);
+
+  // Photo preview: there is no video to follow, so the track plays by itself (from the first touch on iPhone).
+  useEffect(() => {
+    const audio = musicRef.current;
+    if (stage !== 'preview' || photoFiles.length === 0 || !audio || !sound || soundOpen) return;
+    const start = () => void audio.play().catch(() => undefined);
+    start();
+    window.addEventListener('pointerdown', start, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', start, { capture: true });
+      audio.pause();
+    };
+  }, [stage, photoFiles.length, sound, soundOpen]);
+
   // Delayed start: 3 or 10 seconds counted down on screen.
   useEffect(() => {
     if (countdown === null) return;
     if (countdown <= 0) {
       setCountdown(null);
-      beginRecording();
+      if (mode === 'photo') void takePhoto();
+      else beginRecording();
       return;
     }
     const id = window.setTimeout(() => setCountdown((value) => (value === null ? null : value - 1)), 1000);
@@ -217,6 +279,12 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     if (!streamRef.current) return;
     setNotice(null);
     stopPreviewAudio();
+    setEffectsOpen(false);
+    if (mode === 'photo') {
+      if (timerDelay > 0) setCountdown(timerDelay);
+      else void takePhoto();
+      return;
+    }
     prepareSound();
     if (timerDelay > 0) setCountdown(timerDelay);
     else beginRecording();
@@ -229,7 +297,11 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
       stopTrackAudio();
       return;
     }
-    const stream = new MediaStream([...camera.getVideoTracks(), ...camera.getAudioTracks()]);
+    // With an effect the picture is recorded from the effects canvas, so the effect is in the video.
+    const fxCanvas = fxCanvasRef.current;
+    const fxTracks = effect !== 'none' && fxCanvas && fxCanvas.width > 0 && typeof fxCanvas.captureStream === 'function' ? fxCanvas.captureStream(30).getVideoTracks() : [];
+    fxTracksRef.current = fxTracks;
+    const stream = new MediaStream([...(fxTracks.length > 0 ? fxTracks : camera.getVideoTracks()), ...camera.getAudioTracks()]);
     const mimeType = RECORDER_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
     let recorder: MediaRecorder;
     try {
@@ -245,6 +317,9 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
       if (event.data.size > 0) chunksRef.current.push(event.data);
     };
     recorder.onstop = () => {
+      fxTracksRef.current.forEach((track) => track.stop());
+      fxTracksRef.current = [];
+      rendererRef.current?.lock(false);
       if (discardRef.current) return;
       const type = (recorder.mimeType || mimeType || 'video/webm').split(';')[0] ?? 'video/webm';
       const blob = new Blob(chunksRef.current, { type });
@@ -257,6 +332,8 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     };
     recorderRef.current = recorder;
     recordingRef.current = true;
+    rendererRef.current?.lock(true);
+    rendererRef.current?.spinQuiz();
     recorder.start(1000);
     if (trackAudioRef.current) {
       trackAudioRef.current.currentTime = 0;
@@ -312,24 +389,95 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     setTimerDelay(TIMER_DELAYS[(index + 1) % TIMER_DELAYS.length] ?? 0);
   }
 
-  async function chooseFromGallery(file: File | undefined) {
-    if (!file) return;
-    setNotice(null);
-    if (!file.type.startsWith('video/')) {
-      setNotice('Выберите видеофайл.');
+  /** Photo mode: the shutter saves what is on screen, with the chosen effect. */
+  async function takePhoto() {
+    const video = liveRef.current;
+    const fxCanvas = fxCanvasRef.current;
+    const out = document.createElement('canvas');
+    const context = out.getContext('2d');
+    if (!context) return;
+    if (effect !== 'none' && fxCanvas && fxCanvas.width > 0) {
+      out.width = fxCanvas.width;
+      out.height = fxCanvas.height;
+      context.drawImage(fxCanvas, 0, 0);
+    } else if (video && video.videoWidth > 0 && video.clientWidth > 0 && video.clientHeight > 0) {
+      // Same crop as on screen.
+      const aspect = video.clientWidth / video.clientHeight;
+      let sw = video.videoWidth;
+      let sh = sw / aspect;
+      if (sh > video.videoHeight) {
+        sh = video.videoHeight;
+        sw = sh * aspect;
+      }
+      out.width = Math.round(sw);
+      out.height = Math.round(sh);
+      if (facing === 'user') {
+        context.translate(out.width, 0);
+        context.scale(-1, 1);
+      }
+      context.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, out.width, out.height);
+    } else {
+      setNotice('Камера ещё не готова. Попробуйте ещё раз.');
       return;
     }
+    const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/jpeg', 0.9));
+    if (!blob) {
+      setNotice('Не удалось сделать фото. Попробуйте ещё раз.');
+      return;
+    }
+    setVideoFile(null);
+    setPhotoFiles([new File([blob], `flash-${Date.now()}.jpg`, { type: 'image/jpeg' })]);
+    setAutoEdit(true);
+    setStage('preview');
+  }
+
+  function chooseEffect(next: EffectId) {
+    setEffect(next);
+    if (next === 'quiz') rendererRef.current?.spinQuiz();
+  }
+
+  async function chooseFromGallery(files: File[]) {
+    if (files.length === 0) return;
+    setNotice(null);
+    const picked = pickFromGallery(files);
+    if (picked.kind === 'error') {
+      setNotice(picked.message);
+      return;
+    }
+    if (picked.kind === 'photos') {
+      try {
+        const photos = await Promise.all(picked.files.map((file) => shrinkPhoto(file)));
+        setVideoFile(null);
+        setPhotoFiles(photos);
+        setAutoEdit(true);
+        setStage('preview');
+        if (picked.trimmed) setNotice('В публикации до 5 фото — взяли первые пять.');
+      } catch {
+        setNotice('Не удалось открыть фото. Выберите JPG, PNG или WebP.');
+      }
+      return;
+    }
+    const file = picked.file;
     if (file.size > MAX_UPLOAD_SIZE) {
       setNotice('Видео должно быть меньше 100 МБ.');
       return;
     }
-    const duration = await readVideoDuration(file);
-    if (!isVideoLengthAllowed(duration)) {
-      setNotice(Number.isFinite(duration) ? 'Видео длиннее 5 минут. Выберите ролик покороче.' : 'Не удалось определить длительность видео. Выберите другой файл.');
-      return;
-    }
+    // Show the preview at once; the length is checked as soon as the phone reports it.
+    pickedVideoRef.current = file;
+    setPhotoFiles([]);
     setVideoFile(file);
     setStage('preview');
+    const duration = await readVideoDuration(file);
+    if (pickedVideoRef.current === file) rejectIfTooLong(duration);
+  }
+
+  /** Sends a picked video back to the camera screen once its length is known and above the limit. */
+  function rejectIfTooLong(duration: number) {
+    if (!pickedVideoRef.current || !Number.isFinite(duration) || isVideoLengthAllowed(duration)) return;
+    pickedVideoRef.current = null;
+    setVideoFile(null);
+    setStage('camera');
+    setNotice('Видео длиннее 5 минут. Выберите ролик покороче.');
   }
 
   function togglePreview(track: Sound) {
@@ -377,24 +525,42 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
 
   function retake() {
     if (saving) return;
+    pickedVideoRef.current = null;
     setVideoFile(null);
+    setPhotoFiles([]);
     setError(null);
+    setNotice(null);
     setStage('camera');
   }
 
   async function publish() {
-    if (saving || !videoFile) return;
+    if (saving || (!videoFile && photoFiles.length === 0)) return;
     setSaving(true);
     setError(null);
     try {
       setProgress(0);
-      const uploadedUrl = await uploadVideoToCloudinary(videoFile, setProgress);
-      // A track from the phone is uploaded next to the video; built-in tracks already have a link.
+      let mediaUrl: string;
+      let photoLinks: string[] | null = null;
+      if (photoFiles.length > 0) {
+        const links: string[] = [];
+        for (const [index, file] of photoFiles.entries()) {
+          links.push(await uploadImageToCloudinary(file, (percent) => setProgress(Math.round((index * 100 + percent) / photoFiles.length))));
+        }
+        photoLinks = links;
+        mediaUrl = links[0] ?? '';
+      } else if (videoFile) {
+        mediaUrl = await uploadVideoToCloudinary(videoFile, setProgress);
+      } else {
+        return;
+      }
+      // A track from the phone is uploaded next to the post; built-in tracks already have a link.
       const trackUrl = sound ? (sound.file ? await uploadVideoToCloudinary(sound.file) : sound.url) : null;
       const { error: insertError } = await supabase.from('videos').insert({
         user_id: profileId,
-        video_url: withFilter(uploadedUrl, filter),
-        thumb_url: null,
+        video_url: withFilter(mediaUrl, filter),
+        thumb_url: photoLinks ? mediaUrl : null,
+        photo_urls: photoLinks,
+        auto_edit: photoLinks ? autoEdit : false,
         description: description.trim(),
         music_name: sound?.name ?? 'Оригинальный звук',
         audio_url: trackUrl ? withVolume(trackUrl, volume) : null,
@@ -402,8 +568,8 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
       if (insertError) throw insertError;
       onUploaded();
     } catch (cause) {
-      console.error('video upload failed', cause);
-      setError('Не удалось опубликовать видео. Проверьте соединение и попробуйте ещё раз.');
+      console.error('post upload failed', cause);
+      setError('Не удалось опубликовать. Проверьте соединение и попробуйте ещё раз.');
     } finally {
       setSaving(false);
       setProgress(0);
@@ -479,6 +645,8 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     </div>
   );
 
+  const isPhotoPost = photoFiles.length > 0;
+
   if (stage === 'preview') {
     return (
       <div className="absolute inset-0 z-[60] flex flex-col bg-neutral-950" data-testid="upload-preview">
@@ -507,23 +675,54 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
             )}
           </button>
 
-          <div className="mx-auto aspect-[9/14] max-h-[46vh] overflow-hidden rounded-2xl bg-black">
-            {previewUrl && (
-              <video
-                ref={previewVideoRef}
-                src={previewUrl}
-                controls
-                loop
-                playsInline
-                autoPlay
-                muted={Boolean(sound)}
-                data-testid="preview-video"
-                className="h-full w-full object-contain"
-                style={{ filter: filterStyle }}
-              />
+          <div className="relative mx-auto aspect-[9/14] max-h-[46vh] overflow-hidden rounded-2xl bg-black" style={isPhotoPost ? { filter: filterStyle } : undefined}>
+            {isPhotoPost ? (
+              <PhotoMontage photos={photoUrls} playing={!soundOpen} animated={autoEdit} />
+            ) : (
+              previewUrl && (
+                <video
+                  ref={previewVideoRef}
+                  // "#t" makes iPhones draw the first frame even before playback starts.
+                  src={`${previewUrl}#t=0.001`}
+                  controls
+                  loop
+                  playsInline
+                  autoPlay
+                  preload="auto"
+                  muted={Boolean(sound)}
+                  onLoadedMetadata={(event) => {
+                    const element = event.currentTarget;
+                    rejectIfTooLong(element.duration);
+                    // Phones refuse to start a video with sound by themselves: start it silent instead.
+                    void element.play().catch(() => {
+                      element.muted = true;
+                      void element.play().catch(() => undefined);
+                    });
+                  }}
+                  data-testid="preview-video"
+                  className="h-full w-full object-contain"
+                  style={{ filter: filterStyle }}
+                />
+              )
             )}
           </div>
           {sound && <audio ref={musicRef} src={sound.url} loop preload="auto" data-testid="preview-music" />}
+
+          {isPhotoPost && (
+            <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl bg-neutral-900 px-3 py-2.5">
+              <p className="min-w-0 text-xs leading-snug text-neutral-400">
+                {autoEdit ? 'Фото оживёт: приближение, неон, вспышки и частицы.' : 'Фото будет показано без анимации.'}
+                {photoFiles.length > 1 ? ` Кадры меняются каждые ${String(SLIDE_SECONDS).replace('.', ',')} с.` : ''}
+              </p>
+              <button
+                onClick={() => setAutoEdit((value) => !value)}
+                aria-pressed={autoEdit}
+                className={`shrink-0 rounded-full px-3 py-2 text-xs font-bold text-white ${autoEdit ? 'bg-linear-to-r from-cyan-500 to-fuchsia-500 shadow-[0_0_12px_rgba(168,85,247,0.7)]' : 'bg-neutral-700'}`}
+              >
+                ✨ Автомонтаж
+              </button>
+            </div>
+          )}
 
           {sound && (
             <label className="mt-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl bg-neutral-900 px-3 py-2.5 text-sm text-white">
@@ -540,7 +739,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
               <span className="w-9 text-right text-xs tabular-nums text-neutral-300">{volume}%</span>
             </label>
           )}
-          {sound && <p className="mt-1.5 text-xs text-neutral-500">Музыка заменяет звук самого видео.</p>}
+          {sound && !isPhotoPost && <p className="mt-1.5 text-xs text-neutral-500">Музыка заменяет звук самого видео.</p>}
           {notice && <p className="mt-3 text-sm text-rose-400" role="alert">{notice}</p>}
 
           <label className="mb-1.5 mt-4 block text-sm font-medium text-neutral-300" htmlFor="upload-description">Описание</label>
@@ -549,7 +748,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             rows={3}
-            placeholder="Расскажите о видео, добавьте #хештеги"
+            placeholder={isPhotoPost ? 'Расскажите о фото, добавьте #хештеги' : 'Расскажите о видео, добавьте #хештеги'}
             className="w-full resize-none rounded-xl bg-neutral-900 px-3 py-3 text-sm text-white placeholder-neutral-600 outline-hidden focus:ring-2 focus:ring-rose-500/50"
           />
 
@@ -559,11 +758,11 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
         <div className="border-t border-white/10 px-4 py-4">
           <button
             onClick={publish}
-            disabled={saving || !videoFile}
+            disabled={saving || (!videoFile && !isPhotoPost)}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-500 py-3 text-sm font-bold text-white transition-opacity disabled:opacity-40"
           >
             {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
-            {saving ? (progress < 100 ? `Загрузка видео… ${progress}%` : 'Публикуем…') : 'Опубликовать видео'}
+            {saving ? (progress < 100 ? `Загрузка… ${progress}%` : 'Публикуем…') : isPhotoPost ? 'Опубликовать фото' : 'Опубликовать видео'}
           </button>
         </div>
         {soundSheet}
@@ -573,6 +772,34 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
 
   const remaining = activeLimit - elapsed;
   const busy = recording || countdown !== null;
+  const photoMode = mode === 'photo';
+
+  const shutter = (
+    <button
+      onClick={pressRecord}
+      disabled={!cameraReady}
+      aria-label={recording ? 'Остановить запись' : photoMode ? 'Сделать фото' : 'Начать запись'}
+      className="relative flex h-20 w-20 shrink-0 items-center justify-center disabled:opacity-40"
+    >
+      <svg viewBox="0 0 80 80" className="absolute inset-0 h-full w-full -rotate-90">
+        <circle cx="40" cy="40" r="36" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="5" />
+        <circle
+          cx="40"
+          cy="40"
+          r="36"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeDasharray={RING}
+          strokeDashoffset={recording ? RING * (1 - Math.min(elapsed / activeLimit, 1)) : 0}
+        />
+      </svg>
+      <span className={`transition-all duration-200 ${photoMode ? 'h-[60px] w-[60px] rounded-full bg-white' : recording ? 'h-7 w-7 rounded-md bg-rose-600' : 'h-[60px] w-[60px] rounded-full bg-rose-600'}`} />
+    </button>
+  );
+
+  const activeEffect = CAMERA_EFFECTS.find((item) => item.id === effect);
 
   return (
     <div className="absolute inset-0 z-[60] overflow-hidden bg-black" data-testid="camera-screen">
@@ -584,6 +811,14 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
         data-testid="camera-live"
         className="absolute inset-0 h-full w-full object-cover"
         style={{ filter: filterStyle, transform: facing === 'user' ? 'scaleX(-1)' : 'none' }}
+      />
+      {/* Effects are drawn here over the camera; this canvas is what gets recorded. */}
+      <canvas
+        ref={fxCanvasRef}
+        data-testid="camera-effects-canvas"
+        data-effect={effect}
+        className={`absolute inset-0 h-full w-full ${fxOn ? '' : 'hidden'}`}
+        style={{ filter: filterStyle }}
       />
 
       {grid && (
@@ -646,86 +881,133 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
         </ToolButton>
       </div>
 
-      {/* Bottom: duration, gallery, record, filters */}
-      <div className="absolute inset-x-0 bottom-0 pb-[calc(env(safe-area-inset-bottom)+36px)]" data-testid="camera-bottom">
-        <div className="mb-4 flex h-8 items-center justify-center">
-          {recording ? (
-            <span className="flex items-center gap-2 rounded-full bg-black/50 px-3 py-1 text-sm font-bold tabular-nums text-white" data-testid="record-remaining">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
-              {formatClock(remaining)}
-            </span>
-          ) : (
-            <div className="flex items-center gap-1 rounded-full bg-black/40 p-1" role="group" aria-label="Длительность">
-              {DURATION_OPTIONS.map((option) => (
-                <button
-                  key={option.seconds}
-                  onClick={() => setLimit(option.seconds)}
-                  aria-pressed={limit === option.seconds}
-                  className={`rounded-full px-3 py-1 text-xs font-bold ${limit === option.seconds ? 'bg-white text-black' : 'text-white/80'}`}
+      {/* Bottom: mode, gallery, effects, record, filters */}
+      {!effectsOpen && (
+        <div className="absolute inset-x-0 bottom-0 pb-[calc(env(safe-area-inset-bottom)+36px)]" data-testid="camera-bottom">
+          <div className="mb-4 flex h-8 items-center justify-center">
+            {recording ? (
+              <span className="flex items-center gap-2 rounded-full bg-black/50 px-3 py-1 text-sm font-bold tabular-nums text-white" data-testid="record-remaining">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
+                {formatClock(remaining)}
+              </span>
+            ) : (
+              <div className={`flex items-center gap-1 rounded-full bg-black/40 p-1 ${busy ? 'pointer-events-none opacity-60' : ''}`} role="group" aria-label="Режим съёмки">
+                {DURATION_OPTIONS.map((option) => {
+                  const chosen = !photoMode && limit === option.seconds;
+                  return (
+                    <button
+                      key={option.seconds}
+                      onClick={() => {
+                        setMode('video');
+                        setLimit(option.seconds);
+                      }}
+                      aria-pressed={chosen}
+                      className={`rounded-full px-3 py-1 text-xs font-bold ${chosen ? 'bg-white text-black' : 'text-white/80'}`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+                <button onClick={() => setMode('photo')} aria-pressed={photoMode} className={`rounded-full px-3 py-1 text-xs font-bold ${photoMode ? 'bg-white text-black' : 'text-white/80'}`}>
+                  Фото
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4">
+            <div className={`flex justify-start gap-3 ${busy ? 'pointer-events-none opacity-40' : ''}`}>
+              <label className="flex cursor-pointer flex-col items-center gap-1">
+                <span className="flex h-11 w-11 items-center justify-center rounded-lg border-2 border-white bg-white/15 text-white">
+                  <Images className="h-5 w-5" />
+                </span>
+                <span className="text-[11px] font-semibold text-white">Галерея</span>
+                <input
+                  type="file"
+                  accept="video/*,image/*"
+                  multiple
+                  className="hidden"
+                  data-testid="gallery-input"
+                  onChange={(event) => {
+                    void chooseFromGallery(Array.from(event.target.files ?? []));
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+              <button onClick={() => setEffectsOpen(true)} className="flex flex-col items-center gap-1" aria-label="Эффекты">
+                <span
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border-2 text-lg ${fxOn ? 'border-white' : 'border-white/40 bg-white/15'}`}
+                  style={activeEffect ? { backgroundImage: activeEffect.swatch } : undefined}
                 >
-                  {option.label}
+                  {activeEffect ? <span aria-hidden="true">{activeEffect.icon}</span> : <Sparkles className="h-5 w-5 text-white" />}
+                </span>
+                <span className="text-[11px] font-semibold text-white">Эффекты</span>
+              </button>
+            </div>
+
+            {shutter}
+
+            <div className={`scrollbar-hide flex gap-3 overflow-x-auto ${busy ? 'opacity-60' : ''}`} role="group" aria-label="Фильтры">
+              {VIDEO_FILTERS.map((item) => (
+                <button key={item.id} onClick={() => setFilter(item.id)} aria-pressed={filter === item.id} className="flex shrink-0 flex-col items-center gap-1">
+                  <span
+                    className={`h-11 w-11 rounded-full border-2 bg-linear-to-br from-sky-400 via-rose-400 to-amber-300 ${filter === item.id ? 'border-white' : 'border-white/30'}`}
+                    style={{ filter: item.css }}
+                  />
+                  <span className={`text-[11px] font-semibold ${filter === item.id ? 'text-white' : 'text-white/70'}`}>{item.label}</span>
                 </button>
               ))}
             </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4">
-          <div className="flex justify-start">
-            <label className={`flex cursor-pointer flex-col items-center gap-1 ${busy ? 'pointer-events-none opacity-40' : ''}`}>
-              <span className="flex h-11 w-11 items-center justify-center rounded-lg border-2 border-white bg-white/15 text-white">
-                <Images className="h-5 w-5" />
-              </span>
-              <span className="text-[11px] font-semibold text-white">Галерея</span>
-              <input
-                type="file"
-                accept="video/*"
-                className="hidden"
-                data-testid="gallery-input"
-                onChange={(event) => {
-                  void chooseFromGallery(event.target.files?.[0]);
-                  event.target.value = '';
-                }}
-              />
-            </label>
           </div>
+        </div>
+      )}
 
-          <button
-            onClick={pressRecord}
-            disabled={!cameraReady}
-            aria-label={recording ? 'Остановить запись' : 'Начать запись'}
-            className="relative flex h-20 w-20 items-center justify-center disabled:opacity-40"
-          >
-            <svg viewBox="0 0 80 80" className="absolute inset-0 h-full w-full -rotate-90">
-              <circle cx="40" cy="40" r="36" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="5" />
-              <circle
-                cx="40"
-                cy="40"
-                r="36"
-                fill="none"
-                stroke="#fff"
-                strokeWidth="5"
-                strokeLinecap="round"
-                strokeDasharray={RING}
-                strokeDashoffset={recording ? RING * (1 - Math.min(elapsed / activeLimit, 1)) : 0}
-              />
-            </svg>
-            <span className={`bg-rose-600 transition-all duration-200 ${recording ? 'h-7 w-7 rounded-md' : 'h-[60px] w-[60px] rounded-full'}`} />
-          </button>
-
-          <div className={`scrollbar-hide flex gap-3 overflow-x-auto ${busy ? 'opacity-60' : ''}`} role="group" aria-label="Фильтры">
-            {VIDEO_FILTERS.map((item) => (
-              <button key={item.id} onClick={() => setFilter(item.id)} aria-pressed={filter === item.id} className="flex shrink-0 flex-col items-center gap-1">
-                <span
-                  className={`h-11 w-11 rounded-full border-2 bg-linear-to-br from-sky-400 via-rose-400 to-amber-300 ${filter === item.id ? 'border-white' : 'border-white/30'}`}
-                  style={{ filter: item.css }}
-                />
-                <span className={`text-[11px] font-semibold ${filter === item.id ? 'text-white' : 'text-white/70'}`}>{item.label}</span>
+      {/* Effects sheet: tabs, a grid of four in a row, and the shutter floating above it. */}
+      {effectsOpen && (
+        <div className="absolute inset-0 z-[5] flex flex-col" data-testid="effects-sheet">
+          <button className="min-h-0 flex-1" aria-label="Закрыть эффекты" onClick={() => setEffectsOpen(false)} />
+          <div className="flex justify-center pb-3">{shutter}</div>
+          <div className="flex h-[42%] min-h-[290px] flex-col rounded-t-2xl bg-neutral-950/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md animate-[slideUp_0.25s_ease-out]">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-white/10 px-3">
+              <div className="scrollbar-hide flex gap-1 overflow-x-auto" role="tablist" aria-label="Категории эффектов">
+                {EFFECT_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    role="tab"
+                    aria-selected={effectTab === tab.id}
+                    onClick={() => setEffectTab(tab.id)}
+                    className={`shrink-0 border-b-2 px-3 py-3 text-sm font-bold ${effectTab === tab.id ? 'border-white text-white' : 'border-transparent text-white/55'}`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => setEffectsOpen(false)} aria-label="Свернуть эффекты" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10">
+                <X className="h-5 w-5 text-white" />
               </button>
-            ))}
+            </div>
+            <div className="grid flex-1 grid-cols-4 content-start gap-x-2 gap-y-3 overflow-y-auto px-3 py-3" role="group" aria-label="Эффекты">
+              <button onClick={() => chooseEffect('none')} aria-pressed={effect === 'none'} className="flex min-w-0 flex-col items-center gap-1">
+                <span className={`flex aspect-square w-full items-center justify-center rounded-xl border-2 bg-white/10 ${effect === 'none' ? 'border-white' : 'border-transparent'}`}>
+                  <Ban className="h-6 w-6 text-white/80" />
+                </span>
+                <span className={`w-full truncate text-center text-[11px] font-semibold ${effect === 'none' ? 'text-white' : 'text-white/70'}`}>Без эффекта</span>
+              </button>
+              {effectsForTab(effectTab).map((item) => (
+                <button key={item.id} onClick={() => chooseEffect(item.id)} aria-pressed={effect === item.id} className="flex min-w-0 flex-col items-center gap-1">
+                  <span
+                    className={`flex aspect-square w-full items-center justify-center rounded-xl border-2 text-2xl ${effect === item.id ? 'border-white shadow-[0_0_12px_rgba(255,255,255,0.45)]' : 'border-transparent'}`}
+                    style={{ backgroundImage: item.swatch }}
+                  >
+                    <span aria-hidden="true">{item.icon}</span>
+                  </span>
+                  <span className={`w-full truncate text-center text-[11px] font-semibold ${effect === item.id ? 'text-white' : 'text-white/70'}`}>{item.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {soundSheet}
     </div>

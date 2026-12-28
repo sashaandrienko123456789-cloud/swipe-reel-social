@@ -339,6 +339,40 @@ export type Database = {
           },
         ]
       }
+      story_views: {
+        Row: {
+          created_at: string
+          story_id: string
+          viewer_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          story_id: string
+          viewer_id?: string
+        }
+        Update: {
+          created_at?: string
+          story_id?: string
+          viewer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_views_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "story_views_viewer_id_fkey"
+            columns: ["viewer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       video_likes: {
         Row: {
           created_at: string
@@ -450,10 +484,12 @@ export type Database = {
       videos: {
         Row: {
           audio_url: string | null
+          auto_edit: boolean
           created_at: string
           description: string | null
           id: string
           music_name: string | null
+          photo_urls: string[] | null
           shares_count: number
           thumb_url: string | null
           user_id: string
@@ -463,10 +499,12 @@ export type Database = {
         ComputedFields: never
         Insert: {
           audio_url?: string | null
+          auto_edit?: boolean
           created_at?: string
           description?: string | null
           id?: string
           music_name?: string | null
+          photo_urls?: string[] | null
           shares_count?: number
           thumb_url?: string | null
           user_id: string
@@ -475,10 +513,12 @@ export type Database = {
         }
         Update: {
           audio_url?: string | null
+          auto_edit?: boolean
           created_at?: string
           description?: string | null
           id?: string
           music_name?: string | null
+          photo_urls?: string[] | null
           shares_count?: number
           thumb_url?: string | null
           user_id?: string

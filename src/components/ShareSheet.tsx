@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, CircleFadingPlus, Link2, MoreHorizontal, Search, X } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/integrations/supabase/client';
 import { resolveMediaUrl } from '@/lib/storage';
 import { SHARED_VIDEO_TEXT, videoLink } from '@/lib/share';
 import type { ChatPeer } from '@/lib/chats';
@@ -134,7 +134,7 @@ export default function ShareSheet({ video, me, onClose, onLogin, onShared, onSt
       return;
     }
     setStoryState('done');
-    setNote({ text: 'Добавлено в вашу историю на 24 часа', error: false });
+    setNote({ text: 'Опубликовано в вашу историю на 24 часа', error: false });
     onStoryAdded();
     countShare();
   }

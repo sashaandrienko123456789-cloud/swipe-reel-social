@@ -1,4 +1,5 @@
 export const CLOUDINARY_UPLOAD_URL = 'https://api.cloudinary.com/v1_1/jqcbfmx0/video/upload';
+export const CLOUDINARY_IMAGE_UPLOAD_URL = 'https://api.cloudinary.com/v1_1/jqcbfmx0/image/upload';
 export const CLOUDINARY_UPLOAD_PRESET = 'ml_default';
 
 const UPLOAD_SEGMENT = '/video/upload/';
@@ -33,13 +34,13 @@ export function firstFrameUrl(url: string): string {
   return url.includes('#') ? url : `${url}#t=0.1`;
 }
 
-export function uploadVideoToCloudinary(file: File, onProgress?: (percent: number) => void): Promise<string> {
+function uploadToCloudinary(endpoint: string, file: File, onProgress?: (percent: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const body = new FormData();
     body.append('file', file);
     body.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
     const request = new XMLHttpRequest();
-    request.open('POST', CLOUDINARY_UPLOAD_URL);
+    request.open('POST', endpoint);
     request.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100));
     };
@@ -55,4 +56,14 @@ export function uploadVideoToCloudinary(file: File, onProgress?: (percent: numbe
     };
     request.send(body);
   });
+}
+
+/** Videos and music tracks. */
+export function uploadVideoToCloudinary(file: File, onProgress?: (percent: number) => void): Promise<string> {
+  return uploadToCloudinary(CLOUDINARY_UPLOAD_URL, file, onProgress);
+}
+
+/** Photos of a photo post. */
+export function uploadImageToCloudinary(file: File, onProgress?: (percent: number) => void): Promise<string> {
+  return uploadToCloudinary(CLOUDINARY_IMAGE_UPLOAD_URL, file, onProgress);
 }

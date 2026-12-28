@@ -158,6 +158,11 @@
 }
 
 /* Flash app styles */
+:root {
+  /* Height of the bottom menu: buttons, a 14px gap and the iPhone home-bar area. */
+  --nav-h: calc(70px + env(safe-area-inset-bottom));
+}
+
 html,
 body {
   width: 100%;
@@ -343,4 +348,199 @@ select {
 }
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
+}
+
+/* Flash logo: the gradient flows through cyan, violet, pink and gold. */
+@keyframes flashShimmer {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes flashLogoGlow {
+  from {
+    filter: brightness(1.15) drop-shadow(0 0 5px rgba(34, 211, 238, 0.8));
+  }
+  to {
+    filter: brightness(1.45) drop-shadow(0 0 12px rgba(236, 72, 153, 0.95)) drop-shadow(0 0 20px rgba(250, 204, 21, 0.6));
+  }
+}
+
+.flash-shimmer {
+  background-image: linear-gradient(90deg, #22d3ee, #a855f7, #ec4899, #facc15, #22d3ee);
+  background-size: 200% 100%;
+  animation: flashShimmer 6s linear infinite;
+}
+
+/* While data is loading the colours run faster. */
+.flash-shimmer-busy {
+  animation-duration: 1s;
+}
+
+.flash-logo-busy {
+  animation: flashLogoGlow 0.6s ease-in-out infinite alternate;
+}
+
+/* Lightning bolt cut out of the flowing gradient. */
+.flash-bolt {
+  display: block;
+  clip-path: polygon(64.5% 0, 0 57.1%, 43.5% 57.1%, 25.8% 100%, 100% 38.1%, 54.8% 38.1%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-shimmer:not(.flash-shimmer-busy) {
+    animation: none;
+  }
+}
+
+/* Avatar ring of a person with an active story: flowing cyan-pink neon. */
+.story-ring {
+  background-image: linear-gradient(90deg, #22d3ee, #ec4899, #22d3ee);
+  background-size: 200% 100%;
+  animation: flashShimmer 2.5s linear infinite;
+  box-shadow:
+    0 0 10px rgba(34, 211, 238, 0.9),
+    0 0 18px rgba(236, 72, 153, 0.75);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-ring {
+    animation: none;
+  }
+}
+
+/* Photo posts: auto-edit animation (Ken Burns, neon pulse, light flares, particles). */
+.montage-slide {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+.montage-in-dissolve {
+  animation: montageDissolve 0.7s ease both;
+}
+.montage-in-zoom {
+  animation: montageZoom 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.montage-in-flash {
+  animation: montageDissolve 0.15s linear both;
+}
+.montage-kb {
+  animation-duration: 3.6s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: both;
+  animation-play-state: var(--montage-state, running);
+  will-change: transform;
+}
+.montage-single .montage-kb {
+  animation-duration: 9s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+.montage-kb-0 {
+  animation-name: montageKb0;
+}
+.montage-kb-1 {
+  animation-name: montageKb1;
+}
+.montage-kb-2 {
+  animation-name: montageKb2;
+}
+.montage-kb-3 {
+  animation-name: montageKb3;
+}
+@keyframes montageKb0 {
+  from { transform: scale(1) translate(0, 0); }
+  to { transform: scale(1.18) translate(-2.5%, -2%); }
+}
+@keyframes montageKb1 {
+  from { transform: scale(1.2) translate(2.5%, 1.5%); }
+  to { transform: scale(1.04) translate(0, 0); }
+}
+@keyframes montageKb2 {
+  from { transform: scale(1.05) translate(-2%, 2%); }
+  to { transform: scale(1.2) translate(2%, -1%); }
+}
+@keyframes montageKb3 {
+  from { transform: scale(1.22) translate(0, -2.5%); }
+  to { transform: scale(1.06) translate(0, 1%); }
+}
+@keyframes montageDissolve {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes montageZoom {
+  from { opacity: 0; transform: scale(1.5); }
+  to { opacity: 1; transform: scale(1); }
+}
+.montage-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  pointer-events: none;
+  animation: montageFlash 0.55s ease-out both;
+}
+@keyframes montageFlash {
+  from { opacity: 0.95; }
+  to { opacity: 0; }
+}
+.montage-neon {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: montageNeon 1s ease-in-out infinite;
+  animation-play-state: var(--montage-state, running);
+}
+@keyframes montageNeon {
+  0%, 100% { box-shadow: inset 0 0 28px 4px rgba(34, 211, 238, 0.55), inset 0 0 70px 10px rgba(168, 85, 247, 0.25); }
+  50% { box-shadow: inset 0 0 46px 10px rgba(236, 72, 153, 0.75), inset 0 0 110px 24px rgba(34, 211, 238, 0.35); }
+}
+.montage-glow {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 32%),
+    radial-gradient(circle at 75% 70%, rgba(236, 72, 153, 0.45), transparent 36%);
+  animation: montageGlow 2s ease-in-out infinite;
+  animation-play-state: var(--montage-state, running);
+}
+@keyframes montageGlow {
+  0%, 100% { opacity: 0.15; transform: translate(-4%, -3%); }
+  25% { opacity: 0.7; }
+  50% { opacity: 0.2; transform: translate(4%, 3%); }
+  75% { opacity: 0.6; }
+}
+.montage-particle {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px currentColor);
+  animation-name: montageRise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-play-state: var(--montage-state, running);
+}
+@keyframes montageRise {
+  0% { transform: translateY(4%) rotate(0deg) scale(0.6); opacity: 0; }
+  12% { opacity: 1; }
+  80% { opacity: 0.9; }
+  100% { transform: translateY(-105%) rotate(40deg) scale(1.1); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .montage-kb,
+  .montage-neon,
+  .montage-glow,
+  .montage-particle {
+    animation: none;
+  }
 }

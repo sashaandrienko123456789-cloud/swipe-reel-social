@@ -47,15 +47,19 @@ export function justUnlocked(): boolean {
   return Date.now() - unlockedAt < 600;
 }
 
+/** The first touch anywhere turns the sound back on. */
+function installUnlock() {
+  if (installed || typeof window === 'undefined') return;
+  installed = true;
+  for (const type of ['touchstart', 'pointerdown', 'click'] as const) {
+    window.addEventListener(type, unlockSound, { capture: true, passive: true });
+  }
+}
+
 /** The video on screen registers here so the first touch anywhere can give it sound. */
 export function registerActiveVideo(entry: ActiveVideo): () => void {
   activeVideos.add(entry);
-  if (!installed && typeof window !== 'undefined') {
-    installed = true;
-    for (const type of ['touchstart', 'pointerdown', 'click'] as const) {
-      window.addEventListener(type, unlockSound, { capture: true, passive: true });
-    }
-  }
+  installUnlock();
   return () => {
     activeVideos.delete(entry);
   };
@@ -95,7 +99,7 @@ export function followVideo(video: HTMLVideoElement, audio: HTMLAudioElement, ma
 
 // One shared player for feed music: once a touch has started it, the phone lets it play every next track.
 let music: HTMLAudioElement | null = null;
-let musicOwner: HTMLVideoElement | null = null;
+let musicOwner: object | null = null;
 
 /** Plays a video's chosen track alongside it in the feed. Returns the function that stops it. */
 export function playMusicWith(video: HTMLVideoElement, url: string, volume: number): () => void {
@@ -121,5 +125,48 @@ export function playMusicWith(video: HTMLVideoElement, url: string, volume: numb
       audio.pause();
       musicOwner = null;
     }
+  };
+}
+
+/**
+ * Plays a photo post's track in the feed: there is no video to follow, so the track runs by itself.
+ * It respects the global sound state and comes back at the first touch when the phone refused it.
+ */
+export function playMusicAlone(url: string, volume: number, mayPlay: () => boolean = () => true) {
+  installUnlock();
+  if (!music) {
+    music = new Audio();
+    music.loop = true;
+    music.preload = 'auto';
+  }
+  const audio = music;
+  audio.src = url;
+  audio.volume = volume;
+  const owner = {};
+  musicOwner = owner;
+  const start = () => {
+    if (muted || !mayPlay() || musicOwner !== owner) return;
+    audio.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') setMuted(true);
+    });
+  };
+  const onSoundChange = () => {
+    if (muted) audio.pause();
+    else start();
+  };
+  listeners.add(onSoundChange);
+  start();
+  return {
+    start,
+    pause() {
+      if (musicOwner === owner) audio.pause();
+    },
+    dispose() {
+      listeners.delete(onSoundChange);
+      if (musicOwner === owner) {
+        audio.pause();
+        musicOwner = null;
+      }
+    },
   };
 }

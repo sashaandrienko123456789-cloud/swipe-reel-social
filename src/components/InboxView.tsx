@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Check, Clapperboard, Heart, Inbox, MessageCircle } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { Check, Clapperboard, Heart, Inbox, MessageCircle, Plus } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
 import { resolveMediaUrl } from '@/lib/storage';
 import { timeAgo } from '@/lib/format';
 import { groupConversations, type ChatMessageRow, type ChatPeer, type Conversation } from '@/lib/chats';
 import VideoThumb from '@/components/VideoThumb';
+import StoryAvatar from '@/components/StoryAvatar';
 
 type Notice = {
   id: string;
@@ -17,8 +18,16 @@ type Notice = {
 type Props = {
   userId: string | null;
   followingIds: Set<string>;
+  myAvatarUrl: string | null;
+  /** The user has an active story. */
+  hasMyStory: boolean;
+  /** People the user follows who have an active story. */
+  storyAuthors: ChatPeer[];
+  onOpenStory: (userId: string) => void;
   /** Changes whenever the chat list should be read again. */
   refreshKey: number;
+  /** Called each time the lists have finished loading. */
+  onLoaded?: (() => void) | undefined;
   onFollowBack: (authorId: string) => boolean;
   onLogin: () => void;
   onOpenChat: (peer: ChatPeer) => void;
@@ -28,16 +37,18 @@ type Props = {
 
 const PEER_FIELDS = 'id, username, display_name, avatar_url';
 
-export default function InboxView({ userId, followingIds, refreshKey, onFollowBack, onLogin, onOpenChat, onOpenProfile, onOpenVideo }: Props) {
+export default function InboxView({ userId, followingIds, myAvatarUrl, hasMyStory, storyAuthors, onOpenStory, refreshKey, onLoaded, onFollowBack, onLogin, onOpenChat, onOpenProfile, onOpenVideo }: Props) {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [chats, setChats] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(Boolean(userId));
+  const [storyHint, setStoryHint] = useState(false);
 
   useEffect(() => {
     if (!userId) {
       setNotices([]);
       setChats([]);
       setLoading(false);
+      onLoaded?.();
       return;
     }
     let cancelled = false;
@@ -72,11 +83,12 @@ export default function InboxView({ userId, followingIds, refreshKey, onFollowBa
       setNotices(hydratedNotices);
       setChats(hydratedChats);
       setLoading(false);
+      onLoaded?.();
     });
     return () => {
       cancelled = true;
     };
-  }, [userId, refreshKey]);
+  }, [userId, refreshKey, onLoaded]);
 
   if (!userId) {
     return (
@@ -90,8 +102,28 @@ export default function InboxView({ userId, followingIds, refreshKey, onFollowBa
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-neutral-950 px-4 pb-20 pt-14" data-testid="inbox">
+    <div className="h-full overflow-y-auto overscroll-none bg-neutral-950 px-4 pb-[calc(var(--nav-h)+24px)] pt-14" data-testid="inbox">
       <h1 className="mb-3 text-lg font-black text-white">Входящие</h1>
+      <div className="scrollbar-hide -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 pt-2" data-testid="stories-row">
+        <button onClick={() => (hasMyStory ? onOpenStory(userId) : setStoryHint((shown) => !shown))} aria-label={hasMyStory ? 'Открыть вашу историю' : 'Ваша история: пока нет'} className="flex w-16 shrink-0 flex-col items-center gap-1.5 active:opacity-70">
+          <span className="relative h-14 w-14">
+            <StoryAvatar avatarUrl={myAvatarUrl} story={hasMyStory} />
+            {!hasMyStory && (
+              <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-linear-to-br from-[#22d3ee] to-[#ec4899] text-white ring-2 ring-neutral-950">
+                <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+              </span>
+            )}
+          </span>
+          <span className="w-full truncate text-center text-[11px] font-semibold text-neutral-300">Ваша история</span>
+        </button>
+        {storyAuthors.map((author) => (
+          <button key={author.id} onClick={() => onOpenStory(author.id)} aria-label={`История @${author.username}`} className="flex w-16 shrink-0 flex-col items-center gap-1.5 active:opacity-70">
+            <StoryAvatar avatarUrl={author.avatar_url} story />
+            <span className="w-full truncate text-center text-[11px] font-semibold text-neutral-300">@{author.username}</span>
+          </button>
+        ))}
+      </div>
+      {storyHint && !hasMyStory && <p role="status" className="mb-3 rounded-xl bg-neutral-900 px-3 py-2 text-xs text-neutral-300">Чтобы опубликовать историю, откройте видео, нажмите «Поделиться» и выберите «Добавить в историю».</p>}
       {loading && <div className="flex justify-center py-10"><div className="h-8 w-8 animate-spin rounded-full border-4 border-white/20 border-t-white/80" /></div>}
 
       {!loading && (

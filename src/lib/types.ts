@@ -29,6 +29,10 @@ export type Video = {
   description: string | null;
   music_name: string | null;
   audio_url: string | null;
+  /** Photo post: its photos in order. Empty or missing for a video. */
+  photo_urls?: string[] | null;
+  /** Photo post published with auto-edit: shown as an animated clip. */
+  auto_edit?: boolean;
   views_count: number;
   shares_count: number;
   created_at: string;

@@ -22,6 +22,13 @@
       "when": 1798245315962,
       "tag": "0002_views_guests_share_stories",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798445039854,
+      "tag": "0003_photo_posts_story_views",
+      "breakpoints": true
     }
   ]
 }

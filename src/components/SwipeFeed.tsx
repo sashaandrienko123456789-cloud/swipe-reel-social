@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
+import { useCallback, useEffect, useRef, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
 import { setMuted } from '@/lib/sound';
+import { swipeStep } from '@/lib/swipe';
 
 type Props<T extends { id: string }> = {
   items: T[];
@@ -9,16 +10,16 @@ type Props<T extends { id: string }> = {
   keyboard?: boolean | undefined;
 };
 
-const DRAG_START_PX = 10;
+const DRAG_START_PX = 6;
+const SETTLE = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)';
 
 /** Vertical swipe feed that keeps only the previous, current and next item mounted. */
 export default function SwipeFeed<T extends { id: string }>({ items, index, onIndexChange, renderItem, keyboard = true }: Props<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ y: number; id: number; moved: boolean } | null>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{ y: number; id: number; moved: boolean; startedAt: number } | null>(null);
   const suppressClick = useRef(false);
   const wheelLockedUntil = useRef(0);
-  const [drag, setDrag] = useState(0);
-  const [dragging, setDragging] = useState(false);
   const last = items.length - 1;
 
   const go = useCallback(
@@ -43,7 +44,7 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    gesture.current = { y: event.clientY, id: event.pointerId, moved: false };
+    gesture.current = { y: event.clientY, id: event.pointerId, moved: false, startedAt: event.timeStamp };
     suppressClick.current = false;
   }
 
@@ -54,7 +55,6 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     if (!current.moved) {
       if (Math.abs(dy) < DRAG_START_PX) return;
       current.moved = true;
-      setDragging(true);
       try {
         containerRef.current?.setPointerCapture(event.pointerId);
       } catch {
@@ -62,7 +62,12 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
       }
     }
     if ((index === 0 && dy > 0) || (index === last && dy < 0)) dy *= 0.3;
-    setDrag(dy);
+    // The finger moves the feed directly, without redrawing the videos on every pixel.
+    const track = trackRef.current;
+    if (track) {
+      track.style.transition = 'none';
+      track.style.transform = `translate3d(0, ${dy}px, 0)`;
+    }
   }
 
   function endGesture(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
@@ -71,14 +76,16 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     gesture.current = null;
     if (!current.moved) return;
     suppressClick.current = true;
-    setDragging(false);
-    setDrag(0);
+    const track = trackRef.current;
+    if (track) {
+      track.style.transition = SETTLE;
+      track.style.transform = 'translate3d(0, 0, 0)';
+    }
     if (cancelled) return;
     const dy = event.clientY - current.y;
-    const threshold = Math.min(90, (containerRef.current?.clientHeight ?? 600) * 0.15);
     setMuted(false);
-    if (dy < -threshold) go(1);
-    else if (dy > threshold) go(-1);
+    const step = swipeStep(dy, event.timeStamp - current.startedAt, containerRef.current?.clientHeight ?? 600);
+    if (step !== 0) go(step);
   }
 
   function onWheel(event: WheelEvent<HTMLDivElement>) {
@@ -103,20 +110,22 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
         event.stopPropagation();
       }}
     >
+      <div ref={trackRef} className="absolute inset-0 will-change-transform">
       {items.map((item, itemIndex) =>
         Math.abs(itemIndex - index) <= 1 ? (
           <div
             key={item.id}
             className="absolute inset-0"
             style={{
-              transform: `translate3d(0, calc(${(itemIndex - index) * 100}% + ${drag}px), 0)`,
-              transition: dragging ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+              transform: `translate3d(0, ${(itemIndex - index) * 100}%, 0)`,
+              transition: SETTLE,
             }}
           >
             {renderItem(item, itemIndex === index)}
           </div>
         ) : null
       )}
+      </div>
     </div>
   );
 }
