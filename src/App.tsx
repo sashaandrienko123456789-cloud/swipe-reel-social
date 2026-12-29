@@ -19,6 +19,8 @@ import ProfileVideoViewer from '@/components/ProfileVideoViewer';
 import SplashScreen from '@/components/SplashScreen';
 import Discover from '@/components/Discover';
 import SwipeFeed from '@/components/SwipeFeed';
+import { feedLoad } from '@/lib/swipe';
+import { forgetMediaLinks } from '@/lib/storage';
 import InboxView from '@/components/InboxView';
 import UploadModal from '@/components/UploadModal';
 import FollowListModal from '@/components/FollowListModal';
@@ -115,7 +117,8 @@ export default function App() {
         setAuthLoading(false);
       }
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') forgetMediaLinks();
       setSession(nextSession);
       setAuthLoading(false);
       if (nextSession) setAuthOpen(false);
@@ -706,9 +709,10 @@ export default function App() {
                 index={feedIndex}
                 onIndexChange={setActiveIndex}
                 keyboard={!viewer && !profileViewId && !commentsFor && !uploadOpen && !authOpen}
-                renderItem={(video, active) => (
+                renderItem={(video, active, offset) => (
                   <VideoCard
                     video={video}
+                    load={feedLoad(offset)}
                     active={active && !viewer && !profileViewId && !uploadOpen && !storyFor}
                     liked={video.liked_by_me}
                     saved={video.saved_by_me}

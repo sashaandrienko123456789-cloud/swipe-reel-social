@@ -6,14 +6,15 @@ type Props<T extends { id: string }> = {
   items: T[];
   index: number;
   onIndexChange: (index: number) => void;
-  renderItem: (item: T, active: boolean) => ReactNode;
+  /** `offset` is the card's distance from the one on screen: -1 previous, 0 current, 1 next. */
+  renderItem: (item: T, active: boolean, offset: number) => ReactNode;
   keyboard?: boolean | undefined;
 };
 
 const DRAG_START_PX = 6;
 const SETTLE = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)';
 
-/** Vertical swipe feed that keeps only the previous, current and next item mounted. */
+/** Vertical swipe feed that keeps only the previous, current and next card mounted; the cards decide what to load. */
 export default function SwipeFeed<T extends { id: string }>({ items, index, onIndexChange, renderItem, keyboard = true }: Props<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -121,7 +122,7 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
               transition: SETTLE,
             }}
           >
-            {renderItem(item, itemIndex === index)}
+            {renderItem(item, itemIndex === index, itemIndex - index)}
           </div>
         ) : null
       )}

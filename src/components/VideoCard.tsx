@@ -6,7 +6,8 @@ import { coverUrl, playbackUrl } from '@/lib/cloudinary';
 import { filterCss } from '@/lib/filters';
 import PhotoMontage from '@/components/PhotoMontage';
 import { isPhotoUrl, photoDisplayUrl } from '@/lib/photos';
-import { justUnlocked, playMusicAlone, playMusicWith, registerActiveVideo, setMuted, unlockSound, useMuted } from '@/lib/sound';
+import { isMuted, justUnlocked, playMusicAlone, playMusicWith, registerActiveVideo, setMuted, unlockSound, useMuted } from '@/lib/sound';
+import type { FeedLoad } from '@/lib/swipe';
 import { soundSrc, soundVolume } from '@/lib/tracks';
 import { createTapHandler } from '@/lib/taps';
 import type { Video } from '@/lib/types';
@@ -14,6 +15,8 @@ import type { Video } from '@/lib/types';
 type Props = {
   video: Video;
   active: boolean;
+  /** How much of the video to load: all of it, its first data, or only the cover picture. */
+  load?: FeedLoad | undefined;
   liked: boolean;
   saved: boolean;
   isOwn: boolean;
@@ -37,6 +40,7 @@ type FollowAnim = 'idle' | 'done' | 'fading';
 export default function VideoCard({
   video,
   active,
+  load = 'auto',
   liked,
   saved,
   isOwn,
@@ -56,10 +60,13 @@ export default function VideoCard({
   const muted = useMuted();
   const [userPaused, setUserPaused] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [landscape, setLandscape] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [buffering, setBuffering] = useState(false);
   const [burst, setBurst] = useState(0);
   const [followAnim, setFollowAnim] = useState<FollowAnim>('idle');
   const wasActive = useRef(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const userPausedRef = useRef(false);
   userPausedRef.current = userPaused;
   // A video with a chosen track plays silently: the track replaces its own sound.
@@ -72,6 +79,7 @@ export default function VideoCard({
   const photoRef = useRef(isPhoto);
   photoRef.current = isPhoto;
   const photoMusic = useRef<ReturnType<typeof playMusicAlone> | null>(null);
+  const showVideo = !isPhoto && load !== 'none';
 
   // Latest values for the tap handler, which is created once.
   const latest = useRef({ liked, video, onLike });
@@ -93,11 +101,13 @@ export default function VideoCard({
           const el = videoRef.current;
           if (!el) return;
           if (el.paused) {
-            void el.play().catch(() => {});
+            userPausedRef.current = false;
             setUserPaused(false);
+            void el.play().catch(() => {});
           } else {
-            el.pause();
+            userPausedRef.current = true;
             setUserPaused(true);
+            el.pause();
           }
         },
         onDouble: () => {
@@ -121,42 +131,70 @@ export default function VideoCard({
       el.muted = true;
       return;
     }
-    const fresh = !wasActive.current;
-    if (fresh) {
-      wasActive.current = true;
-      userPausedRef.current = false;
-      setUserPaused(false);
-      try {
-        el.currentTime = 0;
-      } catch {
-        // not seekable yet
-      }
-      // Every new slide tries to start with sound, even if the previous one was refused.
-      setMuted(false);
-    }
-    el.muted = hasMusic || (!fresh && muted);
-    if (!fresh && userPausedRef.current) return;
-    el.play().catch((error: unknown) => {
-      // The browser refused to start with sound: play silently until the next touch.
-      if (el.muted || !(error instanceof DOMException) || error.name !== 'NotAllowedError') return;
+    const playSilently = () => {
       el.muted = true;
       setMuted(true);
-      el.play().catch(() => {});
-    });
-  }, [active, muted, hasMusic]);
+      void el.play().catch(() => {});
+    };
+    const applySound = () => {
+      if (hasMusic || isMuted()) {
+        el.muted = true;
+        return;
+      }
+      el.muted = false;
+      // A browser that refuses sound stops the video: keep it running without sound until the next touch.
+      if (el.paused && !userPausedRef.current) playSilently();
+    };
+    if (wasActive.current) {
+      applySound();
+      if (!userPausedRef.current && el.paused) void el.play().catch(() => {});
+      return;
+    }
+    wasActive.current = true;
+    userPausedRef.current = false;
+    setUserPaused(false);
+    try {
+      el.currentTime = 0;
+    } catch {
+      // not seekable yet
+    }
+    // iPhone Safari only starts a silent video by itself: start silent, then turn the sound on.
+    el.muted = true;
+    const touched = navigator.userActivation ? navigator.userActivation.hasBeenActive : true;
+    setMuted(!touched);
+    el.play()
+      .then(() => {
+        if (videoRef.current === el && activeRef.current) applySound();
+      })
+      .catch(() => {
+        if (videoRef.current === el && activeRef.current && !userPausedRef.current) playSilently();
+      });
+  }, [active, muted, hasMusic, showVideo]);
+
+  // A video that leaves the feed gives its connection and memory back.
+  useEffect(() => {
+    if (!showVideo) return;
+    const el = videoRef.current;
+    return () => {
+      if (!el) return;
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    };
+  }, [showVideo]);
 
   // The first touch anywhere gives the video on screen its sound back.
   useEffect(() => {
     const el = videoRef.current;
     if (!active || !el) return;
     return registerActiveVideo({ el, hasMusic, mayPlay: () => !userPausedRef.current });
-  }, [active, hasMusic]);
+  }, [active, hasMusic, showVideo]);
 
   useEffect(() => {
     const el = videoRef.current;
     if (!active || !el || !video.audio_url) return;
     return playMusicWith(el, soundSrc(video.audio_url), soundVolume(video.audio_url));
-  }, [active, video.audio_url]);
+  }, [active, video.audio_url, showVideo]);
 
   // Photo post: the track plays by itself while the post is on screen.
   useEffect(() => {
@@ -195,6 +233,16 @@ export default function VideoCard({
     taps.tap();
   }
 
+  /** Starts the video again whenever the phone stopped it by itself (slow network, Safari quirks). */
+  function resume(el: HTMLVideoElement) {
+    if (!activeRef.current || userPausedRef.current || !el.paused) return;
+    void el.play().catch(() => {});
+  }
+
+  function measure(el: HTMLVideoElement) {
+    if (el.videoWidth > 0 && el.videoHeight > 0) setWide(el.videoWidth >= el.videoHeight);
+  }
+
   function handleFollow() {
     if (followAnim !== 'idle') return;
     if (onFollow(video.user_id)) setFollowAnim('done');
@@ -217,24 +265,59 @@ export default function VideoCard({
           <PhotoMontage photos={photos} playing={active && !userPaused} animated={Boolean(video.auto_edit)} />
         </div>
       ) : (
-        <video
-          ref={videoRef}
-          src={playbackUrl(video.video_url)}
-          poster={poster}
-          playsInline
-          autoPlay
-          loop
-          muted={!active || muted || hasMusic}
-          preload="auto"
-          onLoadedData={(event) => {
-            setLoaded(true);
-            setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight);
-          }}
-          onLoadedMetadata={(event) => setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight)}
-          onResize={(event) => setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight)}
-          className={`absolute inset-0 h-full w-full ${landscape ? 'object-contain' : 'object-cover'}`}
-          style={css ? { filter: css } : undefined}
-        />
+        <>
+          {/* Horizontal and square videos are shown whole, over their own blurred cover instead of black bars. */}
+          {wide && poster && (
+            <img src={poster} alt="" aria-hidden="true" data-testid="video-backdrop" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-2xl" style={css ? { filter: css } : undefined} />
+          )}
+          {showVideo ? (
+            <video
+              ref={videoRef}
+              src={playbackUrl(video.video_url)}
+              poster={poster}
+              playsInline
+              webkit-playsinline="true"
+              disablePictureInPicture
+              autoPlay={active}
+              loop
+              muted
+              preload={load === 'auto' ? 'auto' : 'metadata'}
+              onLoadedMetadata={(event) => measure(event.currentTarget)}
+              onResize={(event) => measure(event.currentTarget)}
+              onLoadedData={(event) => {
+                setLoaded(true);
+                measure(event.currentTarget);
+                resume(event.currentTarget);
+              }}
+              onCanPlay={(event) => {
+                setBuffering(false);
+                resume(event.currentTarget);
+              }}
+              onStalled={(event) => resume(event.currentTarget)}
+              onWaiting={() => setBuffering(true)}
+              onPlaying={() => setBuffering(false)}
+              onPause={(event) => {
+                // Only a tap pauses the video on screen: anything else gets it going again, silently if needed.
+                const el = event.currentTarget;
+                if (!activeRef.current || userPausedRef.current || el.ended || document.hidden) return;
+                if (!el.muted) {
+                  el.muted = true;
+                  setMuted(true);
+                }
+                void el.play().catch(() => {});
+              }}
+              className={`absolute inset-0 h-full w-full ${wide ? 'object-contain' : 'object-cover'}`}
+              style={css ? { filter: css } : undefined}
+            />
+          ) : (
+            poster && <img src={poster} alt="" className={`absolute inset-0 h-full w-full ${wide ? 'object-contain' : 'object-cover'}`} style={css ? { filter: css } : undefined} />
+          )}
+        </>
+      )}
+      {active && buffering && !userPaused && showVideo && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="buffering">
+          <div className="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white/90" />
+        </div>
       )}
 
       <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-b from-black/50 to-transparent" />

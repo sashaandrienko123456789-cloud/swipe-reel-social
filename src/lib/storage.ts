@@ -43,12 +43,32 @@ export async function uploadMedia(file: File, folder: string): Promise<string> {
   return path;
 }
 
+const SIGNED_SECONDS = 60 * 60;
+// Signed links are remembered while they are valid, so an avatar is asked for once and
+// keeps the same address: the browser shows it from its cache instead of an empty circle.
+const signedLinks = new Map<string, { link: Promise<string | null>; until: number }>();
+
 export async function resolveMediaUrl(value: string | null): Promise<string | null> {
   if (!value) return null;
   if (/^https?:\/\//i.test(value)) return value;
-  const { data, error } = await supabase.storage
+  const known = signedLinks.get(value);
+  if (known && known.until > Date.now()) return known.link;
+  const link = supabase.storage
     .from(MEDIA_BUCKET)
-    .createSignedUrl(value, 60 * 60);
-  if (error) return null;
-  return data.signedUrl;
+    .createSignedUrl(value, SIGNED_SECONDS)
+    .then(({ data, error }) => {
+      if (error) {
+        // A refused link is asked for again after a minute, not on every screen.
+        signedLinks.set(value, { link, until: Date.now() + 60_000 });
+        return null;
+      }
+      return data.signedUrl;
+    });
+  signedLinks.set(value, { link, until: Date.now() + (SIGNED_SECONDS - 600) * 1000 });
+  return link;
+}
+
+/** Forgets the remembered links, for example when another person signs in. */
+export function forgetMediaLinks() {
+  signedLinks.clear();
 }

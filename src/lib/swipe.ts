@@ -14,3 +14,15 @@ export function swipeStep(dy: number, durationMs: number, height: number): -1 | 
   if (!turns) return 0;
   return dy < 0 ? 1 : -1;
 }
+
+export type FeedLoad = 'auto' | 'metadata' | 'none';
+
+/**
+ * What a feed card loads by its distance from the one on screen: the current video in full,
+ * the next one only its first data, every other card just its cover picture.
+ */
+export function feedLoad(offset: number): FeedLoad {
+  if (offset === 0) return 'auto';
+  if (offset === 1) return 'metadata';
+  return 'none';
+}

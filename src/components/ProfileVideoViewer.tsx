@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronLeft, Trash2, X } from 'lucide-react';
 import SwipeFeed from '@/components/SwipeFeed';
 import VideoCard from '@/components/VideoCard';
+import { feedLoad } from '@/lib/swipe';
 import type { Video } from '@/lib/types';
 
 export type ProfileVideo = {
@@ -61,10 +62,11 @@ export default function ProfileVideoViewer({ videos, initialIndex, currentUserId
           items={videos}
           index={safeIndex}
           onIndexChange={setIndex}
-          renderItem={(item, active) => (
+          renderItem={(item, active, offset) => (
             <VideoCard
               video={item}
               active={active}
+              load={feedLoad(offset)}
               liked={item.liked_by_me}
               saved={item.saved_by_me}
               isOwn={item.user_id === currentUserId}
