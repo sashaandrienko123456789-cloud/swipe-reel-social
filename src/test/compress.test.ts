@@ -1,11 +1,29 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { compressedSize, shouldCompress, sizeSummary } from "@/lib/compress";
+import { compressedSize, prepareVideo, shouldCompress, sizeSummary } from "@/lib/compress";
 import { feedLoad } from "@/lib/swipe";
 
 const MB = 1024 * 1024;
 
 describe("video compression rules", () => {
+  it('sends the smaller file and keeps the original when encoding fails or increases size', async () => {
+    const original = new File([new Uint8Array(5 * MB)], 'clip.mp4', { type: 'video/mp4' });
+    const smaller = new File([new Uint8Array(MB)], 'small.webm', { type: 'video/webm' });
+    const signal = new AbortController().signal;
+    expect(await prepareVideo(original, vi.fn(), signal, vi.fn().mockResolvedValue(smaller))).toBe(smaller);
+    expect(await prepareVideo(original, vi.fn(), signal, vi.fn().mockRejectedValue(new Error('unsupported')))).toBe(original);
+    expect(await prepareVideo(original, vi.fn(), signal, vi.fn().mockResolvedValue(original))).toBe(original);
+  });
+
+  it('never encodes small files and never uploads after cancellation', async () => {
+    const encode = vi.fn();
+    const small = new File(['small'], 'clip.mp4');
+    const controller = new AbortController();
+    expect(await prepareVideo(small, vi.fn(), controller.signal, encode)).toBe(small);
+    expect(encode).not.toHaveBeenCalled();
+    controller.abort();
+    await expect(prepareVideo(small, vi.fn(), controller.signal, encode)).rejects.toMatchObject({ name: 'AbortError' });
+  });
   it("leaves videos under 4 MB as they are", () => {
     expect(shouldCompress(3.9 * MB)).toBe(false);
     expect(shouldCompress(4 * MB)).toBe(true);
@@ -26,9 +44,9 @@ describe("video compression rules", () => {
 });
 
 describe("feed loading rules", () => {
-  it("loads the current video in full, the next one lightly and only covers for the rest", () => {
+  it("preloads the current and next video and only covers for the rest", () => {
     expect(feedLoad(0)).toBe("auto");
-    expect(feedLoad(1)).toBe("metadata");
+    expect(feedLoad(1)).toBe("auto");
     expect(feedLoad(-1)).toBe("none");
     expect(feedLoad(2)).toBe("none");
   });

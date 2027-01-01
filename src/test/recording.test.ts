@@ -45,9 +45,9 @@ describe("video filters", () => {
 });
 
 describe("sound rules", () => {
-  it("starts with sound on", async () => {
+  it("starts silent until the first touch", async () => {
     const { isMuted } = await import("@/lib/sound");
-    expect(isMuted()).toBe(false);
+    expect(isMuted()).toBe(true);
   });
 
   it("gives sound back at the first touch after the browser refused it", async () => {

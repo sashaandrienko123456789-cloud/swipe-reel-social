@@ -28,6 +28,21 @@ export function sizeSummary(before: number, after: number | null): string {
   return `Размер: ${formatMb(before)} МБ → ${formatMb(after)} МБ (сжато на ${percent}%)`;
 }
 
+/** Unsupported browsers keep the original; cancellation never starts an upload. */
+export async function prepareVideo(file: File, onProgress: (percent: number) => void, signal: AbortSignal,
+  encode: typeof compressVideo = compressVideo): Promise<File> {
+  if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+  if (!shouldCompress(file.size)) return file;
+  try {
+    const result = await encode(file, onProgress, signal);
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+    return result.size > 0 && result.size < file.size ? result : file;
+  } catch (error) {
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+    return file;
+  }
+}
+
 /**
  * Re-records a video in the browser at up to 540 px wide, 30 fps and about 1.8 Mbps, keeping its sound.
  * It plays the video once, so it takes as long as the video lasts. Rejects when the browser cannot do it;
@@ -48,11 +63,16 @@ export function compressVideo(file: File, onProgress: (percent: number) => void,
     let stream: MediaStream | null = null;
     let watchdog: number | null = null;
     let raf: number | null = null;
+    let frameId: number | null = null;
+    let metadataTimer: number | null = null;
     let settled = false;
 
     const cleanup = () => {
       if (watchdog !== null) window.clearInterval(watchdog);
       if (raf !== null) cancelAnimationFrame(raf);
+      if (frameId !== null) video.cancelVideoFrameCallback?.(frameId);
+      if (metadataTimer !== null) window.clearTimeout(metadataTimer);
+      signal.removeEventListener('abort', abort);
       video.onended = null;
       video.onerror = null;
       video.onloadedmetadata = null;
@@ -76,11 +96,20 @@ export function compressVideo(file: File, onProgress: (percent: number) => void,
       reject(cause instanceof Error ? cause : new Error('video compression failed'));
     };
 
+    const abort = () => fail(new DOMException('aborted', 'AbortError'));
     if (signal.aborted) {
       fail(new DOMException('aborted', 'AbortError'));
       return;
     }
-    signal.addEventListener('abort', () => fail(new DOMException('aborted', 'AbortError')), { once: true });
+    signal.addEventListener('abort', abort, { once: true });
+    // Create and unlock audio inside the publish tap, before metadata introduces an async gap.
+    try {
+      audioContext = new AudioContext();
+      void audioContext.resume().catch(() => undefined);
+    } catch (error) {
+      fail(error);
+      return;
+    }
 
     video.playsInline = true;
     video.preload = 'auto';
@@ -88,8 +117,11 @@ export function compressVideo(file: File, onProgress: (percent: number) => void,
     document.body.appendChild(video);
     video.onerror = () => fail(new Error('video cannot be decoded'));
     video.onloadedmetadata = () => {
+      if (metadataTimer !== null) window.clearTimeout(metadataTimer);
+      video.onloadedmetadata = null;
       void (async () => {
         try {
+          if (settled) return;
           if (!video.videoWidth || !video.videoHeight) throw new Error('unknown frame size');
           const size = compressedSize(video.videoWidth, video.videoHeight);
           canvas.width = size.width;
@@ -99,10 +131,11 @@ export function compressVideo(file: File, onProgress: (percent: number) => void,
           const draw = () => context.drawImage(video, 0, 0, size.width, size.height);
 
           // The sound goes straight into the new file and is not heard while compressing.
-          audioContext = new AudioContext();
+          if (!audioContext) throw new Error('no audio context');
           const output = audioContext.createMediaStreamDestination();
           audioContext.createMediaElementSource(video).connect(output);
           await Promise.race([audioContext.resume(), new Promise((done) => setTimeout(done, 1500))]);
+          if (settled) return;
           if (audioContext.state !== 'running') throw new Error('sound is not allowed without a touch');
 
           stream = new MediaStream([...canvas.captureStream(COMPRESS_FPS).getVideoTracks(), ...output.stream.getAudioTracks()]);
@@ -130,7 +163,7 @@ export function compressVideo(file: File, onProgress: (percent: number) => void,
           const loop = () => {
             if (settled) return;
             draw();
-            if (frames.requestVideoFrameCallback) frames.requestVideoFrameCallback(loop);
+            if (frames.requestVideoFrameCallback) frameId = frames.requestVideoFrameCallback(loop);
             else raf = requestAnimationFrame(loop);
           };
           video.onended = () => {
@@ -159,6 +192,7 @@ export function compressVideo(file: File, onProgress: (percent: number) => void,
         }
       })();
     };
+    metadataTimer = window.setTimeout(() => fail(new Error('video metadata timeout')), 8000);
     video.src = url;
   });
 }

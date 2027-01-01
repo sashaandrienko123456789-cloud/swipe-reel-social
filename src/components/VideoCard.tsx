@@ -6,7 +6,7 @@ import { coverUrl, playbackUrl } from '@/lib/cloudinary';
 import { filterCss } from '@/lib/filters';
 import PhotoMontage from '@/components/PhotoMontage';
 import { isPhotoUrl, photoDisplayUrl } from '@/lib/photos';
-import { isMuted, justUnlocked, playMusicAlone, playMusicWith, registerActiveVideo, setMuted, unlockSound, useMuted } from '@/lib/sound';
+import { justUnlocked, playMusicAlone, playMusicWith, registerActiveVideo, startFeedVideo, unlockSound, useMuted } from '@/lib/sound';
 import type { FeedLoad } from '@/lib/swipe';
 import { soundSrc, soundVolume } from '@/lib/tracks';
 import { createTapHandler } from '@/lib/taps';
@@ -131,23 +131,9 @@ export default function VideoCard({
       el.muted = true;
       return;
     }
-    const playSilently = () => {
-      el.muted = true;
-      setMuted(true);
-      void el.play().catch(() => {});
-    };
-    const applySound = () => {
-      if (hasMusic || isMuted()) {
-        el.muted = true;
-        return;
-      }
-      el.muted = false;
-      // A browser that refuses sound stops the video: keep it running without sound until the next touch.
-      if (el.paused && !userPausedRef.current) playSilently();
-    };
     if (wasActive.current) {
-      applySound();
-      if (!userPausedRef.current && el.paused) void el.play().catch(() => {});
+      el.muted = hasMusic || muted;
+      if (!userPausedRef.current && el.paused) void startFeedVideo(el, hasMusic, () => activeRef.current && !userPausedRef.current);
       return;
     }
     wasActive.current = true;
@@ -158,17 +144,7 @@ export default function VideoCard({
     } catch {
       // not seekable yet
     }
-    // iPhone Safari only starts a silent video by itself: start silent, then turn the sound on.
-    el.muted = true;
-    const touched = navigator.userActivation ? navigator.userActivation.hasBeenActive : true;
-    setMuted(!touched);
-    el.play()
-      .then(() => {
-        if (videoRef.current === el && activeRef.current) applySound();
-      })
-      .catch(() => {
-        if (videoRef.current === el && activeRef.current && !userPausedRef.current) playSilently();
-      });
+    void startFeedVideo(el, hasMusic, () => activeRef.current && !userPausedRef.current);
   }, [active, muted, hasMusic, showVideo]);
 
   // A video that leaves the feed gives its connection and memory back.
@@ -201,7 +177,6 @@ export default function VideoCard({
     if (!isPhoto || !active) return;
     userPausedRef.current = false;
     setUserPaused(false);
-    setMuted(false);
     if (!video.audio_url) return;
     const player = playMusicAlone(soundSrc(video.audio_url), soundVolume(video.audio_url), () => !userPausedRef.current);
     photoMusic.current = player;
@@ -236,7 +211,7 @@ export default function VideoCard({
   /** Starts the video again whenever the phone stopped it by itself (slow network, Safari quirks). */
   function resume(el: HTMLVideoElement) {
     if (!activeRef.current || userPausedRef.current || !el.paused) return;
-    void el.play().catch(() => {});
+    void startFeedVideo(el, hasMusic, () => activeRef.current && !userPausedRef.current);
   }
 
   function measure(el: HTMLVideoElement) {
@@ -280,7 +255,7 @@ export default function VideoCard({
               disablePictureInPicture
               autoPlay={active}
               loop
-              muted
+              muted={!active || hasMusic || muted}
               preload={load === 'auto' ? 'auto' : 'metadata'}
               onLoadedMetadata={(event) => measure(event.currentTarget)}
               onResize={(event) => measure(event.currentTarget)}
@@ -297,14 +272,10 @@ export default function VideoCard({
               onWaiting={() => setBuffering(true)}
               onPlaying={() => setBuffering(false)}
               onPause={(event) => {
-                // Only a tap pauses the video on screen: anything else gets it going again, silently if needed.
+                // Buffering is not a request to mute. Respect a deliberate tap pause.
                 const el = event.currentTarget;
                 if (!activeRef.current || userPausedRef.current || el.ended || document.hidden) return;
-                if (!el.muted) {
-                  el.muted = true;
-                  setMuted(true);
-                }
-                void el.play().catch(() => {});
+                resume(el);
               }}
               className={`absolute inset-0 h-full w-full ${wide ? 'object-contain' : 'object-cover'}`}
               style={css ? { filter: css } : undefined}

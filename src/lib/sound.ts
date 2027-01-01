@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-// Sound is on from the start. It turns off only while the browser refuses to play with sound
-// (iPhone Safari before the first touch) and comes back at the visitor's next touch.
-let muted = false;
+// The first video is silent. Only a real touch unlocks sound for the whole feed.
+let muted = true;
 let unlockedAt = 0;
 const listeners = new Set<() => void>();
 
@@ -24,7 +23,7 @@ function subscribe(listener: () => void) {
 }
 
 export function useMuted(): boolean {
-  return useSyncExternalStore(subscribe, isMuted, () => false);
+  return useSyncExternalStore(subscribe, isMuted, () => true);
 }
 
 type ActiveVideo = { el: HTMLVideoElement; hasMusic: boolean; mayPlay: () => boolean };
@@ -33,13 +32,36 @@ let installed = false;
 
 /** Turns the sound back on for the video on screen. Must run inside a touch or click. */
 export function unlockSound() {
-  if (!muted) return;
-  unlockedAt = Date.now();
+  if (muted) unlockedAt = Date.now();
   activeVideos.forEach((entry) => {
+    blockedVideos.delete(entry.el);
     if (!entry.hasMusic) entry.el.muted = false;
     if (entry.mayPlay()) void entry.el.play().catch(() => undefined);
   });
   setMuted(false);
+  // Retry the shared music player in the gesture itself, not in a later effect.
+  gestureMusicStart?.();
+}
+
+let gestureMusicStart: (() => void) | null = null;
+const blockedVideos = new WeakSet<HTMLVideoElement>();
+const pendingStarts = new WeakMap<HTMLVideoElement, Promise<void>>();
+
+/** Start with the chosen global sound state; only a permission rejection falls back locally. */
+export function startFeedVideo(el: HTMLVideoElement, hasMusic: boolean, mayPlay: () => boolean): Promise<void> {
+  if (!mayPlay()) return Promise.resolve();
+  const pending = pendingStarts.get(el);
+  if (pending) return pending;
+  el.muted = hasMusic || isMuted() || blockedVideos.has(el);
+  const attempt = el.play().catch(async (error: unknown) => {
+    if (!mayPlay() || !(error instanceof DOMException) || error.name !== 'NotAllowedError') return;
+    // Never change the global choice because one element could not autoplay with sound.
+    blockedVideos.add(el);
+    el.muted = true;
+    await el.play().catch(() => undefined);
+  }).finally(() => pendingStarts.delete(el));
+  pendingStarts.set(el, attempt);
+  return attempt;
 }
 
 /** True right after a touch that only turned the sound on, so that touch does not also pause. */
@@ -112,7 +134,8 @@ export function playMusicWith(video: HTMLVideoElement, url: string, volume: numb
   if (audio.src !== url) audio.src = url;
   audio.volume = volume;
   musicOwner = video;
-  const link = followVideo(video, audio, () => !muted, () => setMuted(true));
+  const link = followVideo(video, audio, () => !muted);
+  gestureMusicStart = link.start;
   const onSoundChange = () => {
     if (muted) audio.pause();
     else link.start();
@@ -121,6 +144,7 @@ export function playMusicWith(video: HTMLVideoElement, url: string, volume: numb
   return () => {
     listeners.delete(onSoundChange);
     link.dispose();
+    if (gestureMusicStart === link.start) gestureMusicStart = null;
     if (musicOwner === video) {
       audio.pause();
       musicOwner = null;
@@ -146,15 +170,14 @@ export function playMusicAlone(url: string, volume: number, mayPlay: () => boole
   musicOwner = owner;
   const start = () => {
     if (muted || !mayPlay() || musicOwner !== owner) return;
-    audio.play().catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === 'NotAllowedError') setMuted(true);
-    });
+    void audio.play().catch(() => undefined);
   };
   const onSoundChange = () => {
     if (muted) audio.pause();
     else start();
   };
   listeners.add(onSoundChange);
+  gestureMusicStart = start;
   start();
   return {
     start,
@@ -163,6 +186,7 @@ export function playMusicAlone(url: string, volume: number, mayPlay: () => boole
     },
     dispose() {
       listeners.delete(onSoundChange);
+      if (gestureMusicStart === start) gestureMusicStart = null;
       if (musicOwner === owner) {
         audio.pause();
         musicOwner = null;

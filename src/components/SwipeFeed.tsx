@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
-import { setMuted } from '@/lib/sound';
 import { swipeStep } from '@/lib/swipe';
 
 type Props<T extends { id: string }> = {
@@ -84,7 +83,6 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     }
     if (cancelled) return;
     const dy = event.clientY - current.y;
-    setMuted(false);
     const step = swipeStep(dy, event.timeStamp - current.startedAt, containerRef.current?.clientHeight ?? 600);
     if (step !== 0) go(step);
   }
