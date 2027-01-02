@@ -32,24 +32,32 @@ let installed = false;
 
 /** Turns the sound back on for the video on screen. Must run inside a touch or click. */
 export function unlockSound() {
-  if (muted) unlockedAt = Date.now();
-  activeVideos.forEach((entry) => {
-    blockedVideos.delete(entry.el);
-    if (!entry.hasMusic) entry.el.muted = false;
-    if (entry.mayPlay()) void entry.el.play().catch(() => undefined);
-  });
+  const firstTouch = muted;
+  if (firstTouch) unlockedAt = Date.now();
   setMuted(false);
-  // Retry the shared music player in the gesture itself, not in a later effect.
-  gestureMusicStart?.();
+  activeVideos.forEach((entry) => {
+    // Ordinary taps and swipes must not restart an already-playing video.
+    if (!firstTouch && !blockedVideos.has(entry.el)) return;
+    blockedVideos.delete(entry.el);
+    entry.el.muted = entry.hasMusic;
+    if (entry.mayPlay() && entry.el.paused) {
+      void startFeedVideo(entry.el, entry.hasMusic, entry.mayPlay);
+    }
+  });
+  if (firstTouch || gestureMusicBlocked) {
+    gestureMusicBlocked = false;
+    gestureMusicStart?.();
+  }
 }
 
 let gestureMusicStart: (() => void) | null = null;
+let gestureMusicBlocked = false;
 const blockedVideos = new WeakSet<HTMLVideoElement>();
 const pendingStarts = new WeakMap<HTMLVideoElement, Promise<void>>();
 
 /** Start with the chosen global sound state; only a permission rejection falls back locally. */
 export function startFeedVideo(el: HTMLVideoElement, hasMusic: boolean, mayPlay: () => boolean): Promise<void> {
-  if (!mayPlay()) return Promise.resolve();
+  if (!mayPlay() || (typeof document !== 'undefined' && document.hidden)) return Promise.resolve();
   const pending = pendingStarts.get(el);
   if (pending) return pending;
   el.muted = hasMusic || isMuted() || blockedVideos.has(el);
@@ -105,15 +113,17 @@ export function followVideo(video: HTMLVideoElement, audio: HTMLAudioElement, ma
     });
   };
   const stop = () => audio.pause();
-  video.addEventListener('play', start);
+  video.addEventListener('playing', start);
   video.addEventListener('pause', stop);
+  video.addEventListener('waiting', stop);
   video.addEventListener('seeked', align);
   start();
   return {
     start,
     dispose() {
-      video.removeEventListener('play', start);
+      video.removeEventListener('playing', start);
       video.removeEventListener('pause', stop);
+      video.removeEventListener('waiting', stop);
       video.removeEventListener('seeked', align);
     },
   };
@@ -134,7 +144,7 @@ export function playMusicWith(video: HTMLVideoElement, url: string, volume: numb
   if (audio.src !== url) audio.src = url;
   audio.volume = volume;
   musicOwner = video;
-  const link = followVideo(video, audio, () => !muted);
+  const link = followVideo(video, audio, () => !muted, () => { gestureMusicBlocked = true; });
   gestureMusicStart = link.start;
   const onSoundChange = () => {
     if (muted) audio.pause();
@@ -170,7 +180,9 @@ export function playMusicAlone(url: string, volume: number, mayPlay: () => boole
   musicOwner = owner;
   const start = () => {
     if (muted || !mayPlay() || musicOwner !== owner) return;
-    void audio.play().catch(() => undefined);
+    void audio.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') gestureMusicBlocked = true;
+    });
   };
   const onSoundChange = () => {
     if (muted) audio.pause();

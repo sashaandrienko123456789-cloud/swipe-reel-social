@@ -536,6 +536,42 @@ select {
   100% { transform: translateY(-105%) rotate(40deg) scale(1.1); opacity: 0; }
 }
 
+/* Thin, always reachable seek track; the large invisible hit area helps on phones. */
+.flash-seek > span:first-child {
+  height: 3px;
+  background: rgb(255 255 255 / 22%);
+  transition: height 150ms ease;
+}
+.flash-seek > span:first-child > span {
+  background: linear-gradient(90deg, #22d3ee, #a855f7, #ec4899);
+}
+.flash-seek [role="slider"] {
+  width: 7px;
+  height: 7px;
+  border: none;
+  background: #ec4899;
+  box-shadow: 0 0 8px rgb(236 72 153 / 55%);
+}
+.flash-seek.is-seeking > span:first-child,
+.flash-seek:focus-within > span:first-child { height: 5px; }
+.flash-seek.is-seeking [role="slider"],
+.flash-seek:focus-within [role="slider"] { width: 13px; height: 13px; }
+.flash-buffer > span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: linear-gradient(90deg, #22d3ee, #a855f7, #ec4899);
+  box-shadow: 0 0 8px #22d3ee;
+  animation: flashBuffer 1.1s ease-in-out infinite alternate;
+}
+@keyframes flashBuffer {
+  from { transform: translateX(0); opacity: 0.4; }
+  to { transform: translateX(150%); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash-buffer > span { animation: none; width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .montage-kb,
   .montage-neon,

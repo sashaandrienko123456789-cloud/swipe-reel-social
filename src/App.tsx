@@ -677,7 +677,7 @@ export default function App() {
   }
 
   if (authLoading) {
-    return <div className="fixed inset-0 flex items-center justify-center bg-black"><div className="h-9 w-9 animate-spin rounded-full border-4 border-white/20 border-t-white" /></div>;
+    return <div className="fixed inset-0 bg-black"><div role="status" aria-label="Загрузка ленты" className="flash-buffer absolute inset-x-2 bottom-(--nav-h) h-[3px] overflow-hidden"><span /></div></div>;
   }
 
   return (
@@ -700,7 +700,7 @@ export default function App() {
         <PullToRefresh refreshing={refreshing && !profileViewId} disabled={(tab === 'home' || tab === 'friends') && feedIndex > 0} onRefresh={refreshCurrentScreen}>
         {(tab === 'home' || tab === 'friends') && (
           <div className="h-full">
-            {loading && <div className="flex h-full items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-white/80" /></div>}
+            {loading && <div role="status" aria-label="Загрузка ленты" className="flash-buffer absolute inset-x-2 bottom-(--nav-h) h-[3px] overflow-hidden"><span /></div>}
             {error && <div className="flex h-full items-center justify-center px-8"><p className="text-center text-white/80">{error}</p></div>}
             {!loading && !error && feedVideos.length === 0 && <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"><Users className="h-12 w-12 text-white/30" /><p className="font-semibold text-white/80">{tab === 'friends' ? 'Видео друзей появятся здесь' : 'Пока нет видео'}</p><p className="text-sm text-white/50">{tab === 'friends' ? 'Подпишитесь на авторов, чтобы видеть их новые публикации.' : 'Войдите и нажмите «+», чтобы загрузить первое видео.'}</p>{tab === 'friends' && <button onClick={() => setTab('discover')} className="mt-2 rounded-full bg-white px-5 py-2 text-sm font-bold text-neutral-950">Найти друзей</button>}</div>}
             {!loading && !error && feedVideos.length > 0 && (

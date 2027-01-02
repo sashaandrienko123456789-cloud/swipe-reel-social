@@ -44,10 +44,10 @@ describe("video compression rules", () => {
 });
 
 describe("feed loading rules", () => {
-  it("preloads the current and next video and only covers for the rest", () => {
+  it("preloads the next video and retains the previous video element", () => {
     expect(feedLoad(0)).toBe("auto");
     expect(feedLoad(1)).toBe("auto");
-    expect(feedLoad(-1)).toBe("none");
+    expect(feedLoad(-1)).toBe("metadata");
     expect(feedLoad(2)).toBe("none");
   });
 });

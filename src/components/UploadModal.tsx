@@ -5,10 +5,9 @@ import { MAX_UPLOAD_SIZE } from '@/lib/storage';
 import PhotoMontage from '@/components/PhotoMontage';
 import { CAMERA_EFFECTS, EFFECT_TABS, createEffectRenderer, effectsForTab, type EffectId, type EffectRenderer, type EffectTabId } from '@/lib/cameraEffects';
 import { uploadImageToCloudinary, uploadVideoToCloudinary } from '@/lib/cloudinary';
-import { prepareVideo, shouldCompress, sizeSummary } from '@/lib/compress';
 import { SLIDE_SECONDS, pickFromGallery, shrinkPhoto } from '@/lib/photos';
 import { VIDEO_FILTERS, withFilter, type VideoFilterId } from '@/lib/filters';
-import { DURATION_OPTIONS, TIMER_DELAYS, formatClock, isVideoLengthAllowed, recordLimit, shouldStopRecording } from '@/lib/recording';
+import { CAMERA_VIDEO_BITS, CAMERA_AUDIO_BITS, cameraVideoConstraints, DURATION_OPTIONS, TIMER_DELAYS, formatClock, isVideoLengthAllowed, recordLimit, shouldStopRecording } from '@/lib/recording';
 import { followVideo } from '@/lib/sound';
 import { BUILT_IN_TRACKS, withVolume, type Sound } from '@/lib/tracks';
 
@@ -81,9 +80,6 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [compressing, setCompressing] = useState(false);
-  const [compressedBytes, setCompressedBytes] = useState<number | null>(null);
-  const compressionRef = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const liveRef = useRef<HTMLVideoElement>(null);
@@ -123,7 +119,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
         setCameraError('Камера недоступна в этом браузере. Выберите видео из галереи.');
         return;
       }
-      const video = { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } };
+      const video = cameraVideoConstraints(facing);
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video, audio: true });
@@ -158,7 +154,6 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
   useEffect(() => {
     return () => {
       discardRef.current = true;
-      compressionRef.current?.abort();
       if (tickRef.current !== null) window.clearInterval(tickRef.current);
       if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
       stopTrackAudio();
@@ -168,7 +163,6 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
   }, []);
 
   useEffect(() => {
-    setCompressedBytes(null);
     if (!videoFile) {
       setPreviewUrl(null);
       return;
@@ -311,7 +305,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     const mimeType = RECORDER_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
     let recorder: MediaRecorder;
     try {
-      recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 2_500_000 } : undefined);
+      recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: CAMERA_VIDEO_BITS, audioBitsPerSecond: CAMERA_AUDIO_BITS });
     } catch {
       setNotice('Не удалось начать запись. Попробуйте ещё раз.');
       stopTrackAudio();
@@ -557,25 +551,13 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
       } else if (videoFile) {
         previewVideoRef.current?.pause();
         musicRef.current?.pause();
-        const controller = new AbortController();
-        compressionRef.current = controller;
-        setCompressing(shouldCompress(videoFile.size));
-        const prepared = await prepareVideo(videoFile, setProgress, controller.signal);
-        if (controller.signal.aborted) return;
-        setCompressedBytes(prepared.size);
-        setCompressing(false);
-        setProgress(0);
-        if (shouldCompress(videoFile.size) && prepared === videoFile) {
-          setNotice('Сжать этот ролик не удалось или размер не уменьшился — загружаем оригинал.');
-        }
-        mediaUrl = await uploadVideoToCloudinary(prepared, setProgress);
-        if (controller.signal.aborted) return;
+        // Send the chosen file immediately; playback URLs request the lightweight cloud version.
+        mediaUrl = await uploadVideoToCloudinary(videoFile, setProgress);
       } else {
         return;
       }
       // A track from the phone is uploaded next to the post; built-in tracks already have a link.
       const trackUrl = sound ? (sound.file ? await uploadVideoToCloudinary(sound.file) : sound.url) : null;
-      if (compressionRef.current?.signal.aborted) return;
       const { error: insertError } = await supabase.from('videos').insert({
         user_id: profileId,
         video_url: withFilter(mediaUrl, filter),
@@ -592,7 +574,6 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
       console.error('post upload failed', cause);
       setError('Не удалось опубликовать. Проверьте соединение и попробуйте ещё раз.');
     } finally {
-      setCompressing(false);
       setSaving(false);
       setProgress(0);
     }
@@ -780,8 +761,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
         <div className="border-t border-white/10 px-4 py-4">
           {videoFile && (
             <p className="mb-3 text-center text-xs text-neutral-300" role="status" data-testid="video-size">
-              {compressing ? `Сжатие… ${progress}%` : sizeSummary(videoFile.size, compressedBytes)}
-              {!saving && compressedBytes === null && shouldCompress(videoFile.size) && ' · Сожмём перед загрузкой'}
+              {(videoFile.size / (1024 * 1024)).toFixed(1)} МБ · Без ожидания сжатия
             </p>
           )}
           <button
@@ -790,7 +770,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-500 py-3 text-sm font-bold text-white transition-opacity disabled:opacity-40"
           >
             {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
-            {saving ? (compressing ? `Сжатие… ${progress}%` : progress < 100 ? `Загрузка… ${progress}%` : 'Публикуем…') : isPhotoPost ? 'Опубликовать фото' : 'Опубликовать видео'}
+            {saving ? (progress < 100 ? `Загрузка… ${progress}%` : 'Публикуем…') : isPhotoPost ? 'Опубликовать фото' : 'Опубликовать видео'}
           </button>
         </div>
         {soundSheet}

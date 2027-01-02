@@ -1,3 +1,10 @@
+/** Encode while recording, never transcode a finished gallery video. */
+export const CAMERA_VIDEO_BITS = 1_300_000;
+export const CAMERA_AUDIO_BITS = 96_000;
+export function cameraVideoConstraints(facingMode: 'user' | 'environment'): MediaTrackConstraints {
+  return { facingMode, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } };
+}
+
 /** Hard cap for any video: recorded or picked from the gallery. */
 export const MAX_RECORD_SECONDS = 300;
 

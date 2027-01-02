@@ -34,7 +34,7 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     if (!keyboard) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.getAttribute('role') === 'slider')) return;
       if (event.key === 'ArrowDown') go(1);
       if (event.key === 'ArrowUp') go(-1);
     };

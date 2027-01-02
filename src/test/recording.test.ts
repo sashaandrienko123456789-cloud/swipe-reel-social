@@ -2,9 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import { coverUrl, playbackUrl } from "@/lib/cloudinary";
 import { filterCss, withFilter } from "@/lib/filters";
-import { DURATION_OPTIONS, formatClock, isVideoLengthAllowed, recordLimit, shouldStopRecording } from "@/lib/recording";
+import { CAMERA_VIDEO_BITS, CAMERA_AUDIO_BITS, cameraVideoConstraints, DURATION_OPTIONS, formatClock, isVideoLengthAllowed, recordLimit, shouldStopRecording } from "@/lib/recording";
 
 describe("video length rules", () => {
+  it('records lighter video directly at 540p, 30 fps and 1.2–1.5 Mbps', () => {
+    expect(cameraVideoConstraints('user')).toEqual({ facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } });
+    expect(cameraVideoConstraints('environment').facingMode).toBe('environment');
+    expect(CAMERA_VIDEO_BITS).toBeGreaterThanOrEqual(1_200_000);
+    expect(CAMERA_VIDEO_BITS).toBeLessThanOrEqual(1_500_000);
+    expect((CAMERA_VIDEO_BITS + CAMERA_AUDIO_BITS) * 60 / 8 / 1024 / 1024).toBeLessThan(11);
+  });
   it("offers 15 s, 60 s and 5 min", () => {
     expect(DURATION_OPTIONS.map((option) => option.seconds)).toEqual([15, 60, 300]);
   });

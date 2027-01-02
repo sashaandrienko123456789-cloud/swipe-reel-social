@@ -5,6 +5,7 @@ import { formatCount } from '@/lib/format';
 import { coverUrl, playbackUrl } from '@/lib/cloudinary';
 import { filterCss } from '@/lib/filters';
 import PhotoMontage from '@/components/PhotoMontage';
+import VideoProgress from '@/components/VideoProgress';
 import { isPhotoUrl, photoDisplayUrl } from '@/lib/photos';
 import { justUnlocked, playMusicAlone, playMusicWith, registerActiveVideo, startFeedVideo, unlockSound, useMuted } from '@/lib/sound';
 import type { FeedLoad } from '@/lib/swipe';
@@ -60,11 +61,9 @@ export default function VideoCard({
   const muted = useMuted();
   const [userPaused, setUserPaused] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [wide, setWide] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [burst, setBurst] = useState(0);
   const [followAnim, setFollowAnim] = useState<FollowAnim>('idle');
-  const wasActive = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
   const userPausedRef = useRef(false);
@@ -103,7 +102,7 @@ export default function VideoCard({
           if (el.paused) {
             userPausedRef.current = false;
             setUserPaused(false);
-            void el.play().catch(() => {});
+            void startFeedVideo(el, Boolean(latest.current.video.audio_url), () => activeRef.current && !userPausedRef.current);
           } else {
             userPausedRef.current = true;
             setUserPaused(true);
@@ -122,30 +121,31 @@ export default function VideoCard({
 
   useEffect(() => () => taps.cancel(), [taps]);
 
+  // One start per activation. A buffering event never resets sound or restarts playback.
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
     if (!active) {
-      wasActive.current = false;
+      taps.cancel();
       el.pause();
-      el.muted = true;
       return;
     }
-    if (wasActive.current) {
-      el.muted = hasMusic || muted;
-      if (!userPausedRef.current && el.paused) void startFeedVideo(el, hasMusic, () => activeRef.current && !userPausedRef.current);
-      return;
-    }
-    wasActive.current = true;
     userPausedRef.current = false;
     setUserPaused(false);
-    try {
-      el.currentTime = 0;
-    } catch {
-      // not seekable yet
-    }
-    void startFeedVideo(el, hasMusic, () => activeRef.current && !userPausedRef.current);
-  }, [active, muted, hasMusic, showVideo]);
+    setBuffering(el.readyState < 3);
+    try { el.currentTime = 0; } catch { /* not seekable yet */ }
+    const mayPlay = () => activeRef.current && !userPausedRef.current && !document.hidden;
+    void startFeedVideo(el, hasMusic, mayPlay);
+    const onVisibility = () => {
+      if (document.hidden) el.pause();
+      else if (mayPlay()) void startFeedVideo(el, hasMusic, mayPlay);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      el.pause();
+    };
+  }, [active, hasMusic, showVideo, taps]);
 
   // A video that leaves the feed gives its connection and memory back.
   useEffect(() => {
@@ -208,16 +208,6 @@ export default function VideoCard({
     taps.tap();
   }
 
-  /** Starts the video again whenever the phone stopped it by itself (slow network, Safari quirks). */
-  function resume(el: HTMLVideoElement) {
-    if (!activeRef.current || userPausedRef.current || !el.paused) return;
-    void startFeedVideo(el, hasMusic, () => activeRef.current && !userPausedRef.current);
-  }
-
-  function measure(el: HTMLVideoElement) {
-    if (el.videoWidth > 0 && el.videoHeight > 0) setWide(el.videoWidth >= el.videoHeight);
-  }
-
   function handleFollow() {
     if (followAnim !== 'idle') return;
     if (onFollow(video.user_id)) setFollowAnim('done');
@@ -230,19 +220,14 @@ export default function VideoCard({
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black" data-testid="video-card" data-active={active}>
-      {!loaded && !poster && !photos && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-white/80" />
-        </div>
-      )}
       {photos ? (
         <div className="absolute inset-0" style={css ? { filter: css } : undefined}>
           <PhotoMontage photos={photos} playing={active && !userPaused} animated={Boolean(video.auto_edit)} />
         </div>
       ) : (
-        <>
-          {/* Horizontal and square videos are shown whole, over their own blurred cover instead of black bars. */}
-          {wide && poster && (
+        <div className="absolute inset-x-0 top-0 bottom-(--nav-h) overflow-hidden">
+          {/* The full frame stays above navigation; unused space uses its blurred cover. */}
+          {poster && (
             <img src={poster} alt="" aria-hidden="true" data-testid="video-backdrop" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-2xl" style={css ? { filter: css } : undefined} />
           )}
           {showVideo ? (
@@ -253,41 +238,18 @@ export default function VideoCard({
               playsInline
               webkit-playsinline="true"
               disablePictureInPicture
-              autoPlay={active}
               loop
-              muted={!active || hasMusic || muted}
               preload={load === 'auto' ? 'auto' : 'metadata'}
-              onLoadedMetadata={(event) => measure(event.currentTarget)}
-              onResize={(event) => measure(event.currentTarget)}
-              onLoadedData={(event) => {
-                setLoaded(true);
-                measure(event.currentTarget);
-                resume(event.currentTarget);
-              }}
-              onCanPlay={(event) => {
-                setBuffering(false);
-                resume(event.currentTarget);
-              }}
-              onStalled={(event) => resume(event.currentTarget)}
+              onLoadedData={() => setLoaded(true)}
+              onCanPlay={() => setBuffering(false)}
               onWaiting={() => setBuffering(true)}
-              onPlaying={() => setBuffering(false)}
-              onPause={(event) => {
-                // Buffering is not a request to mute. Respect a deliberate tap pause.
-                const el = event.currentTarget;
-                if (!activeRef.current || userPausedRef.current || el.ended || document.hidden) return;
-                resume(el);
-              }}
-              className={`absolute inset-0 h-full w-full ${wide ? 'object-contain' : 'object-cover'}`}
+              onPlaying={() => { setLoaded(true); setBuffering(false); }}
+              className="absolute inset-0 h-full w-full object-contain"
               style={css ? { filter: css } : undefined}
             />
           ) : (
-            poster && <img src={poster} alt="" className={`absolute inset-0 h-full w-full ${wide ? 'object-contain' : 'object-cover'}`} style={css ? { filter: css } : undefined} />
+            poster && <img src={poster} alt="" className="absolute inset-0 h-full w-full object-contain" style={css ? { filter: css } : undefined} />
           )}
-        </>
-      )}
-      {active && buffering && !userPaused && showVideo && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="buffering">
-          <div className="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white/90" />
         </div>
       )}
 
@@ -302,13 +264,15 @@ export default function VideoCard({
         </div>
       )}
 
+      {active && showVideo && <VideoProgress videoRef={videoRef} loading={(buffering || !loaded) && !userPaused} />}
+
       {burst > 0 && (
         <div key={burst} className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="like-burst">
           <Heart className="h-32 w-32 animate-[likeBurst_0.8s_ease-out_forwards] fill-rose-500 text-rose-500 drop-shadow-2xl" />
         </div>
       )}
 
-      <div className="pointer-events-none absolute bottom-[calc(var(--nav-h)+20px)] left-4 right-20 text-white">
+      <div className="pointer-events-none absolute bottom-[calc(var(--nav-h)+52px)] left-4 right-20 text-white">
         <p className="mb-1 text-[15px] font-semibold">@{video.profiles.username}</p>
         <p className="mb-2 text-sm leading-snug">
           {parts.map((part, i) =>
@@ -327,7 +291,7 @@ export default function VideoCard({
         </div>
       </div>
 
-      <div className="absolute bottom-[calc(var(--nav-h)+20px)] right-1.5 flex flex-col items-center gap-4 text-white">
+      <div className="absolute bottom-[calc(var(--nav-h)+52px)] right-1.5 flex flex-col items-center gap-4 text-white">
         <div className="relative mb-2 h-12 w-12">
           <NeonAvatarButton avatarUrl={video.profiles.avatar_url} story={hasStory} label={hasStory ? `История @${video.profiles.username}` : `Профиль @${video.profiles.username}`} onClick={() => (hasStory && onOpenStory ? onOpenStory(video.user_id) : onOpenProfile(video.user_id))} />
           {showFollowBadge && (

@@ -24,5 +24,6 @@ export type FeedLoad = 'auto' | 'metadata' | 'none';
 export function feedLoad(offset: number): FeedLoad {
   if (offset === 0) return 'auto';
   if (offset === 1) return 'auto';
+  if (offset === -1) return 'metadata';
   return 'none';
 }
